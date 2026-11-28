@@ -1,0 +1,115 @@
+name: onec-7344000-final-corrected
+on:
+  push:
+    branches: [onec-7344000-hotel]
+    paths:
+      - '.github/workflows/onec-7344000-final-corrected.yml'
+      - 'onec-7344000/build_report.py'
+      - 'onec-7344000/trigger-final-corrected.txt'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  final-corrected:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install document tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libreoffice-writer poppler-utils unzip
+          python -m pip install -q python-docx pillow
+
+      - name: Download accepted native evidence, DT/CF and formed report screenshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p native-evidence native-files formed output validation/rendered
+          gh run download 46177776868 -n 7344000-final-evidence -D native-evidence
+          gh run download 46177776868 -n 7344000-final-delivery -D native-files
+          gh run download 46179380004 -n 7344000-report-formed-evidence -D formed
+          test -s native-evidence/native-status.txt
+          test -s native-evidence/screenshots/01-main.png
+          test -s native-files/7344000_Вариант10.dt
+          test -s native-files/7344000_Вариант10.cf
+          test -s formed/06-report-formed.png
+          cp formed/06-report-formed.png native-evidence/screenshots/06-report.png
+          cp native-files/7344000_Вариант10.dt output/7344000_Вариант10.dt
+          cp native-files/7344000_Вариант10.cf output/7344000_Вариант10.cf
+
+      - name: Build corrected university report
+        shell: bash
+        run: |
+          set -euo pipefail
+          python onec-7344000/build_report.py native-evidence/screenshots output native-evidence/native-status.txt | tee validation/docx-build.txt
+          grep -q 'DOCX_VALIDATION=PASS' validation/docx-build.txt
+          test -s output/7344000_Вариант10_Отчет.docx
+
+      - name: Render and validate corrected report
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s libreoffice --headless --convert-to pdf --outdir validation/rendered output/7344000_Вариант10_Отчет.docx > validation/libreoffice.txt 2>&1
+          pdf=validation/rendered/7344000_Вариант10_Отчет.pdf
+          test -s "$pdf"
+          pdfinfo "$pdf" | tee validation/pdfinfo.txt
+          pages="$(pdfinfo "$pdf" | awk '/^Pages:/ {print $2}')"
+          test "$pages" -ge 14
+          test "$pages" -le 17
+          pdftotext "$pdf" validation/report-text.txt
+          grep -qi 'СОДЕРЖАНИЕ' validation/report-text.txt
+          grep -qi 'Бронирование и выручка гостиницы за период' validation/report-text.txt
+          ! grep -qi 'Содержание обновляется при открытии документа' validation/report-text.txt
+          pdftotext -f 2 -l 2 "$pdf" validation/page2.txt
+          grep -qi 'СОДЕРЖАНИЕ' validation/page2.txt
+          unzip -t output/7344000_Вариант10_Отчет.docx | tee validation/docx-zip-test.txt
+          echo DOCX_RENDER_VALIDATION=PASS | tee validation/status.txt
+
+      - name: Create and verify submission ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          import zipfile
+          root=Path("output")
+          names=["7344000_Вариант10_Отчет.docx","7344000_Вариант10.dt"]
+          out=root/"7344000_Вариант10_Сдача.zip"
+          with zipfile.ZipFile(out,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=1) as z:
+              for n in names: z.write(root/n,arcname=n)
+          with zipfile.ZipFile(out) as z:
+              assert z.namelist()==names
+              assert z.testzip() is None
+              assert all((i.flag_bits & 1)==0 for i in z.infolist())
+          print("ZIP_INTEGRITY=PASS")
+          PY
+          unzip -t output/7344000_Вариант10_Сдача.zip | tee validation/zip-test.txt
+          unzip -l output/7344000_Вариант10_Сдача.zip | tee validation/zip-list.txt
+          sha256sum output/* | tee validation/final-sha256.txt
+          echo ZIP_INTEGRITY=PASS >> validation/status.txt
+          echo FINAL_CORRECTED_PACKAGE=PASS >> validation/status.txt
+          cat validation/status.txt
+
+      - name: Upload final corrected delivery
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7344000-final-corrected-delivery
+          path: output/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload corrected report validation
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7344000-final-corrected-validation
+          path: validation/
+          if-no-files-found: error
+          retention-days: 7
