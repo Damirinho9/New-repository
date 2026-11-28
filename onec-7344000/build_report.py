@@ -92,27 +92,26 @@ def add_page_number(section):
     r._r.append(fld_end)
 
 def add_toc():
-    p = doc.add_paragraph()
-    p.paragraph_format.first_line_indent = Cm(0)
-    r1 = p.add_run()
-    fld_begin = OxmlElement("w:fldChar")
-    fld_begin.set(qn("w:fldCharType"), "begin")
-    instr = OxmlElement("w:instrText")
-    instr.set(qn("xml:space"), "preserve")
-    instr.text = ' TOC \\o "1-3" \\h \\z \\u '
-    fld_sep = OxmlElement("w:fldChar")
-    fld_sep.set(qn("w:fldCharType"), "separate")
-    r1._r.append(fld_begin)
-    r1._r.append(instr)
-    r1._r.append(fld_sep)
-    r2 = p.add_run("Содержание обновляется при открытии документа.")
-    r2.font.name = "Times New Roman"
-    r2._element.rPr.rFonts.set(qn("w:eastAsia"), "Times New Roman")
-    r2.font.size = Pt(12)
-    r3 = p.add_run()
-    fld_end = OxmlElement("w:fldChar")
-    fld_end.set(qn("w:fldCharType"), "end")
-    r3._r.append(fld_end)
+    entries = [
+        ("ВВЕДЕНИЕ", "3"),
+        ("1. АНАЛИЗ ПРЕДМЕТНОЙ ОБЛАСТИ", "4"),
+        ("2. СОЗДАНИЕ СПРАВОЧНИКОВ", "5"),
+        ("3. СОЗДАНИЕ ПЕРЕЧИСЛЕНИЙ", "7"),
+        ("4. СОЗДАНИЕ ДОКУМЕНТОВ", "8"),
+        ("5. РАЗРАБОТКА ОТЧЕТА ЗА ВЫБРАННЫЙ ПЕРИОД", "12"),
+        ("6. ПРОВЕРКА РАБОТОСПОСОБНОСТИ", "13"),
+        ("ЗАКЛЮЧЕНИЕ", "14"),
+        ("СПИСОК ИСПОЛЬЗОВАННЫХ ИСТОЧНИКОВ", "14"),
+    ]
+    for title, page in entries:
+        p = doc.add_paragraph()
+        p.paragraph_format.first_line_indent = Cm(0)
+        p.paragraph_format.line_spacing = 1.0
+        p.paragraph_format.space_after = Pt(4)
+        r = p.add_run(f"{title}  {page}")
+        r.font.name = "Times New Roman"
+        r._element.rPr.rFonts.set(qn("w:eastAsia"), "Times New Roman")
+        r.font.size = Pt(14)
 
 def add_para(text="", bold=False, center=False, indent=True):
     p = doc.add_paragraph()
@@ -141,16 +140,19 @@ fig_no = 0
 def add_figure(filename, caption):
     global fig_no
     fig_no += 1
-    add_para(f"На рисунке {fig_no} приведен соответствующий экран 1С.")
+    lead = add_para(f"На рисунке {fig_no} приведен соответствующий экран 1С.")
+    lead.paragraph_format.keep_with_next = True
     p = doc.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.paragraph_format.first_line_indent = Cm(0)
+    p.paragraph_format.keep_with_next = True
     r = p.add_run()
     r.add_picture(str(shots / filename), width=Cm(16.0))
     cap = doc.add_paragraph()
     cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
     cap.paragraph_format.first_line_indent = Cm(0)
     cap.paragraph_format.space_after = Pt(8)
+    cap.paragraph_format.keep_together = True
     rr = cap.add_run(f"Рисунок {fig_no} - {caption}")
     rr.font.name = "Times New Roman"
     rr._element.rPr.rFonts.set(qn("w:eastAsia"), "Times New Roman")
