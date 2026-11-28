@@ -69,10 +69,7 @@ jobs:
               C=/opt/1cv8/x86_64/8.3.27.1508/1cv8c
               "$C" ENTERPRISE "/WShttp://127.0.0.1:8314" /Cshot-report /DisableStartupDialogs /DisableStartupMessages /Out/tmp/report-client.log &
               p=$!
-              sleep 12
-              win=$(xdotool search --onlyvisible --name "Бронирование и выручка гостиницы за период" | head -n1 || true)
-              [ -n "$win" ]
-              xdotool windowactivate --sync "$win"
+              sleep 25
               xdotool mousemove 450 238 click 1
               sleep 30
               scrot /tmp/06-report-formed.png
