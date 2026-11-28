@@ -1,0 +1,99 @@
+name: onec-7344000-report-evidence
+on:
+  push:
+    branches: [onec-7344000-hotel]
+    paths:
+      - '.github/workflows/onec-7344000-report-evidence.yml'
+      - 'onec-7344000/trigger-report-evidence.txt'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download final native DT
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/input" "$RUNNER_TEMP/work/data" "$RUNNER_TEMP/work/db" "$RUNNER_TEMP/work/tmp" evidence
+          gh run download 46177776868 -n 7344000-final-delivery -D "$RUNNER_TEMP/input"
+          test -s "$RUNNER_TEMP/input/7344000_Вариант10.dt"
+          chmod -R 777 "$RUNNER_TEMP/work"
+          echo "WORK=$RUNNER_TEMP/work" >> "$GITHUB_ENV"
+          echo "INPUT=$RUNNER_TEMP/input" >> "$GITHUB_ENV"
+
+      - name: Pull real 1C platform
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull logobobah/onec-server11_xvfb:8.3.27.1508
+          docker pull logobobah/onec-client-xorgxrdp-lxde:8.3.27.1508
+          cat > "$RUNNER_TEMP/Dockerfile.client" <<'EOF'
+          FROM logobobah/onec-client-xorgxrdp-lxde:8.3.27.1508
+          RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq scrot xdotool
+          EOF
+          docker build -q -t hotel-report-client -f "$RUNNER_TEMP/Dockerfile.client" "$RUNNER_TEMP"
+
+      - name: Restore DT and start native server
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint /bin/bash             -v "$WORK:/work" -v "$INPUT:/input:ro"             logobobah/onec-server11_xvfb:8.3.27.1508 -lc '
+              set -euo pipefail
+              IBCMD=/opt/1cv8/x86_64/8.3.27.1508/ibcmd
+              "$IBCMD" infobase create --data=/work/data --db-path=/work/db --create-database --restore="/input/7344000_Вариант10.dt"
+              "$IBCMD" infobase config check --data=/work/data --db-path=/work/db
+            '
+          docker run -d --name hotel-report-ibsrv --network host             --entrypoint /opt/1cv8/x86_64/8.3.27.1508/ibsrv             -v "$WORK:/work" logobobah/onec-server11_xvfb:8.3.27.1508             --data=/work/data --db-path=/work/db >/dev/null
+          for i in $(seq 1 60); do
+            docker logs hotel-report-ibsrv 2>&1 | grep -qi ready && break
+            sleep 2
+          done
+
+      - name: Open, form and capture real report
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network host --entrypoint /bin/bash             -v "$WORK/tmp:/tmp" hotel-report-client -lc '
+              set -euo pipefail
+              export HOME=/tmp/home-report; mkdir -p "$HOME"; export DISPLAY=:97
+              Xvfb :97 -screen 0 1440x900x24 >/tmp/xvfb-report.log 2>&1 & xp=$!
+              sleep 2
+              C=/opt/1cv8/x86_64/8.3.27.1508/1cv8c
+              "$C" ENTERPRISE "/WShttp://127.0.0.1:8314" /Cshot-report /DisableStartupDialogs /DisableStartupMessages /Out/tmp/report-client.log &
+              p=$!
+              sleep 12
+              win=$(xdotool search --onlyvisible --name "Бронирование и выручка гостиницы за период" | head -n1 || true)
+              [ -n "$win" ]
+              xdotool windowactivate --sync "$win"
+              xdotool mousemove 450 238 click 1
+              sleep 30
+              scrot /tmp/06-report-formed.png
+              kill "$p" >/dev/null 2>&1 || true
+              kill "$xp" >/dev/null 2>&1 || true
+              chmod -R a+rwX /tmp 2>/dev/null || true
+            '
+          cp "$WORK/tmp/06-report-formed.png" evidence/
+          cp "$WORK/tmp/report-client.log" evidence/ 2>/dev/null || true
+          test -s evidence/06-report-formed.png
+          file evidence/06-report-formed.png
+
+      - name: Cleanup
+        if: always()
+        shell: bash
+        run: docker rm -f hotel-report-ibsrv >/dev/null 2>&1 || true
+
+      - name: Upload real formed report evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7344000-report-formed-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
