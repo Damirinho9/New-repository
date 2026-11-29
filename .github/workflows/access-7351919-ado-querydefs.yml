@@ -1,0 +1,84 @@
+name: Access ACE QueryDefs 7351919
+
+on:
+  push:
+    branches:
+      - access-7351919-native
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Build base native ACCDB
+        working-directory: access7351919
+        shell: powershell
+        run: mvn -B -q clean compile exec:java -Dexec.mainClass=CreateAccessDb
+      - name: Try ACE ADOX saved queries
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dbPath = (Resolve-Path 'access7351919\out\7351919_Дела_отдела_дознания.accdb').Path
+          $provider = $null
+          $cn = $null
+          foreach ($p in @('Microsoft.ACE.OLEDB.16.0','Microsoft.ACE.OLEDB.12.0')) {
+            try {
+              $try = New-Object -ComObject ADODB.Connection
+              $try.Open("Provider=$p;Data Source=$dbPath;Persist Security Info=False;")
+              $provider = $p
+              $cn = $try
+              break
+            } catch {
+              Write-Host "PROVIDER_UNAVAILABLE=$p :: $($_.Exception.Message)"
+              try { $try.Close() } catch {}
+            }
+          }
+
+          if ($null -eq $provider) {
+            Write-Host 'ACE_QUERYDEF_STATUS=SKIPPED_NO_ACE_PROVIDER'
+            exit 0
+          }
+
+          Write-Host "ACE_PROVIDER=$provider"
+          $cat = New-Object -ComObject ADOX.Catalog
+          $cat.ActiveConnection = $cn
+
+          function Add-AccessView([string]$name, [string]$sql) {
+            try { $cat.Views.Delete($name) } catch {}
+            $cmd = New-Object -ComObject ADODB.Command
+            $cmd.ActiveConnection = $cn
+            $cmd.CommandText = $sql
+            $cat.Views.Append($name, $cmd)
+            [System.Runtime.InteropServices.Marshal]::ReleaseComObject($cmd) | Out-Null
+          }
+
+          Add-AccessView 'Все дела со статусом в производстве' "SELECT * FROM [Дела] WHERE [Статус]='В производстве' ORDER BY [Дата];"
+          Add-AccessView 'Количество дел по статьям' 'SELECT [Статья], Count(*) AS [КоличествоДел] FROM [Дела] GROUP BY [Статья] ORDER BY [Статья];'
+          $cat.Views.Refresh()
+
+          $names = @()
+          foreach ($v in $cat.Views) { $names += $v.Name }
+          Write-Host ('ACCESS_VIEWS=' + ($names -join '|'))
+          if ($names -notcontains 'Все дела со статусом в производстве') { throw 'First saved query was not persisted.' }
+          if ($names -notcontains 'Количество дел по статьям') { throw 'Second saved query was not persisted.' }
+
+          $cn.Close()
+          [System.Runtime.InteropServices.Marshal]::ReleaseComObject($cat) | Out-Null
+          [System.Runtime.InteropServices.Marshal]::ReleaseComObject($cn) | Out-Null
+          Write-Host 'ACE_QUERYDEF_STATUS=PASS'
+      - name: Upload database
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7351919-access-with-querydefs
+          path: |
+            access7351919/out/7351919_Дела_отдела_дознания.accdb
+            access7351919/out/query_в_производстве.csv
+            access7351919/out/query_количество_по_статьям.csv
+          if-no-files-found: error
