@@ -20,7 +20,7 @@ jobs:
       - name: Build base native ACCDB
         working-directory: access7351919
         shell: powershell
-        run: mvn -B -q clean compile exec:java -Dexec.mainClass=CreateAccessDb
+        run: mvn -B -q clean compile exec:java "-Dexec.mainClass=CreateAccessDb"
       - name: Try ACE ADOX saved queries
         shell: powershell
         run: |
