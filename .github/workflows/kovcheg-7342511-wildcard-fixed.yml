@@ -1,0 +1,29 @@
+name: kovcheg-7342511-wildcard-archive-fixed
+on:
+  push:
+    branches:
+      - kovcheg-7342511-native
+  workflow_dispatch:
+jobs:
+  wildcard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Search official Kovcheg directories
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/kovcheg_wildcard_archive.py
+      - name: Check recovered installer
+        if: success()
+        shell: bash
+        run: |
+          file wildcard/KovchegSetup.exe
+          sha256sum wildcard/KovchegSetup.exe | tee wildcard/KovchegSetup.sha256
+      - name: Upload wildcard results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kovcheg-wildcard-archive
+          path: wildcard/
+          if-no-files-found: warn
