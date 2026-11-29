@@ -1,0 +1,81 @@
+name: kovcheg-7342511-menu-probe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/kovcheg-7342511-menu-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - name: Install and launch
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force out\source,out\msi,out\vc | Out-Null
+          gh run download 46301213441 --repo Damirinho9/New-repository --name kovcheg-wayback-compact --dir out\source
+          $src=[IO.File]::ReadAllBytes('out\source\compact.exe')
+          function Slice([int]$off,[int]$len,[string]$dest){$b=New-Object byte[] $len;[Array]::Copy($src,$off,$b,0,$len);[IO.File]::WriteAllBytes($dest,$b)}
+          Slice 1182552 31063682 out\Kovcheg_msi.cab
+          Slice 32246236 4195139 out\vcredist.cab
+          & expand.exe out\Kovcheg_msi.cab out\msi\Kovcheg.msi | Out-Null
+          & expand.exe out\vcredist.cab out\vc\vcredist_x86.exe | Out-Null
+          Start-Process out\vc\vcredist_x86.exe -ArgumentList '/q:a /c:"msiexec /i vcredist.msi /qn"' -Wait
+          $msi=(Resolve-Path out\msi\Kovcheg.msi).Path
+          $p=Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
+          if($p.ExitCode -ne 0){throw "MSI $($p.ExitCode)"}
+          $app='C:\Program Files (x86)\TCEN\Kovcheg\Kovcheg.exe'
+          $kp=Start-Process $app -WorkingDirectory (Split-Path $app) -PassThru
+          Start-Sleep 15
+          $kp.Refresh()
+          "PID=$($kp.Id) HWND=$($kp.MainWindowHandle) TITLE=$($kp.MainWindowTitle)" | Set-Content out\window.txt
+
+      - name: Open Project menu and screenshot
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class U32 {
+ [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+ [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hWnd,int nCmdShow);
+ [DllImport("user32.dll")] public static extern bool SetCursorPos(int X,int Y);
+ [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags,uint dx,uint dy,uint dwData,UIntPtr dwExtraInfo);
+}
+"@
+          function Shot([string]$name){
+            $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height
+            $g=[System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
+            $bmp.Save("$((Resolve-Path out).Path)\$name",[System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose();$bmp.Dispose()
+          }
+          $p=Get-Process Kovcheg -ErrorAction Stop
+          [U32]::ShowWindowAsync($p.MainWindowHandle,3)|Out-Null
+          [U32]::SetForegroundWindow($p.MainWindowHandle)|Out-Null
+          Start-Sleep 2
+          Shot '00_main.png'
+          [U32]::SetCursorPos(35,35)|Out-Null
+          [U32]::mouse_event(0x0002,0,0,0,[UIntPtr]::Zero)
+          [U32]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero)
+          Start-Sleep 2
+          Shot '01_project_menu.png'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kovcheg-menu-probe
+          path: out/
+          if-no-files-found: error
