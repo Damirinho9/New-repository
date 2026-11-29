@@ -34,7 +34,7 @@ const fs = require('fs');
   await page.locator('input[name="email"]').fill(bookingEmail);
   await page.locator('input[name="phone"]').fill('+7 900 123-45-67');
   await page.locator('select[name="payment"]').selectOption('demo');
-  const total = (await page.locator('#total').innerText()).replace(/\s/g,' ');
+  const total = (await page.locator('#total').innerText()).replace(/\s+/g,' ').trim();
   if (!total.includes('1 900') && !total.includes('1900')) throw new Error('Booking total is not 1900: ' + total);
   await page.screenshot({ path: 'e2e-screenshots/02_Онлайн_запись.png', fullPage: true });
   const appointmentResponse = page.waitForResponse(r => r.url().endsWith('/api/appointments') && r.request().method() === 'POST');
@@ -43,7 +43,8 @@ const fs = require('fs');
   if (apResp.status() !== 201) throw new Error('Appointment API status ' + apResp.status());
   await page.locator('#result:not([hidden])').waitFor();
   const confirmation = await page.locator('#result').innerText();
-  if (!confirmation.includes('Запись №') || !confirmation.includes('1 900')) throw new Error('Unexpected booking confirmation: ' + confirmation);
+  const confirmationNormalized = confirmation.replace(/\s+/g,' ').trim();
+  if (!confirmationNormalized.includes('Запись №') || (!confirmationNormalized.includes('1 900') && !confirmationNormalized.includes('1900'))) throw new Error('Unexpected booking confirmation: ' + confirmation);
   await page.screenshot({ path: 'e2e-screenshots/03_Подтверждение_записи.png', fullPage: true });
 
   await page.goto(base + '/services', { waitUntil: 'networkidle' });
