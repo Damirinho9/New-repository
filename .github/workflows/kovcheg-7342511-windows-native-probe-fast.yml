@@ -1,4 +1,4 @@
-name: kovcheg-7342511-uia-new-project
+name: kovcheg-7342511-folder-dialog-uia
 
 on:
   push:
@@ -59,23 +59,45 @@ jobs:
           [System.Windows.Forms.SendKeys]::SendWait('7342511_280d')
           Click 560 343
           [System.Windows.Forms.SendKeys]::SendWait('f_280d')
-          Click 500 417
-          [System.Windows.Forms.SendKeys]::SendWait('C:\\KovchegProjects\\7342511_280d')
-          Click 630 543
+          Click 718 416
           Start-Sleep 3
+          Add-Type -AssemblyName UIAutomationClient
+          Add-Type -AssemblyName UIAutomationTypes
+          $desktop=[System.Windows.Automation.AutomationElement]::RootElement
+          $wins=$desktop.FindAll([System.Windows.Automation.TreeScope]::Children,[System.Windows.Automation.Condition]::TrueCondition)
+          $lines=@()
+          foreach($w in $wins){
+            try{
+              $wc=$w.Current
+              if($wc.Name -or $wc.ProcessId -eq $p.Id){
+                $lines += ("WINDOW Name=[{0}] Type={1} Class=[{2}] PID={3}" -f $wc.Name,$wc.ControlType.ProgrammaticName,$wc.ClassName,$wc.ProcessId)
+                $els=$w.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
+                foreach($el in $els){
+                  try{
+                    $cc=$el.Current
+                    if($cc.Name -or $cc.ControlType.ProgrammaticName -match 'Edit|Button|Tree|List'){
+                      $r=$cc.BoundingRectangle
+                      $lines += ("  Name=[{0}] Type={1} AutoId=[{2}] Class=[{3}] Enabled={4} Rect={5},{6},{7},{8}" -f $cc.Name,$cc.ControlType.ProgrammaticName,$cc.AutomationId,$cc.ClassName,$cc.IsEnabled,[int]$r.X,[int]$r.Y,[int]$r.Width,[int]$r.Height)
+                    }
+                  }catch{}
+                }
+              }
+            }catch{}
+          }
+          $lines | Set-Content probe\uia_folder.txt -Encoding UTF8
           $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height
           $g=[System.Drawing.Graphics]::FromImage($bmp)
           $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
-          $bmp.Save("$((Resolve-Path probe).Path)\uia_new_project.png",[System.Drawing.Imaging.ImageFormat]::Png)
+          $bmp.Save("$((Resolve-Path probe).Path)\folder_dialog.png",[System.Drawing.Imaging.ImageFormat]::Png)
           $g.Dispose();$bmp.Dispose()
           "PID=$($p.Id) TITLE=$($p.MainWindowTitle)" | Set-Content probe\window.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: kovcheg-uia-new-project
+          name: kovcheg-folder-dialog-uia
           path: |
-            probe/uia_new_project.png
+            probe/folder_dialog.png
             probe/window.txt
-            probe/uia.txt
+            probe/uia_folder.txt
           if-no-files-found: error
