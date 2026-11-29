@@ -19,20 +19,11 @@ jobs:
           mkdir -p out
           URL='https://web.archive.org/web/20160424062320id_/http://asic.ru/images/stories/sapr/KovchegSetup.exe'
           echo "$URL" > out/source_url.txt
-          curl -L --fail --retry 5 --retry-all-errors --connect-timeout 30 --max-time 900 \
-            -A 'Mozilla/5.0' "$URL" -o out/KovchegSetup.exe
+          curl -L --fail --retry 5 --retry-all-errors --connect-timeout 30 --max-time 900 -A 'Mozilla/5.0' "$URL" -o out/KovchegSetup.exe
           file out/KovchegSetup.exe | tee out/file.txt
           stat -c '%s' out/KovchegSetup.exe | tee out/size.txt
           sha256sum out/KovchegSetup.exe | tee out/KovchegSetup.sha256
-          python3 - <<'PY'
-from pathlib import Path
-p=Path("out/KovchegSetup.exe")
-b=p.read_bytes()[:16]
-print("MAGIC", b)
-if b[:2] != b"MZ":
-    raise SystemExit("NOT_PE")
-print("MZ_OK")
-PY
+          python3 -c 'from pathlib import Path; b=Path("out/KovchegSetup.exe").read_bytes()[:16]; print("MAGIC",b); assert b[:2]==b"MZ","NOT_PE"; print("MZ_OK")'
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
