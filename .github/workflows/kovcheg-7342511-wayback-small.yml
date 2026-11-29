@@ -1,0 +1,46 @@
+name: kovcheg-7342511-wayback-small-installers
+
+on:
+  push:
+    branches:
+      - kovcheg-7342511-native
+    paths:
+      - ".github/workflows/kovcheg-7342511-wayback-small.yml"
+  workflow_dispatch:
+
+jobs:
+  recover:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - key: setup_2014
+            timestamp: "20161107065702"
+            url: "http://asic.ru/images/stories/sapr/KovchegSetup_27_02_14.exe"
+          - key: compact
+            timestamp: "20160423150752"
+            url: "http://asic.ru/images/stories/sapr/Kovchegcompact.exe"
+          - key: compact_2014
+            timestamp: "20160423164025"
+            url: "http://asic.ru/images/stories/sapr/Kovchegcompact_27_02_14.exe"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download exact archived installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          URL='https://web.archive.org/web/${{ matrix.timestamp }}id_/${{ matrix.url }}'
+          echo "$URL" | tee out/source_url.txt
+          curl -L --fail --retry 5 --retry-all-errors --connect-timeout 30 --max-time 600 -A 'Mozilla/5.0' "$URL" -o "out/${{ matrix.key }}.exe"
+          file "out/${{ matrix.key }}.exe" | tee out/file.txt
+          stat -c '%s' "out/${{ matrix.key }}.exe" | tee out/size.txt
+          sha256sum "out/${{ matrix.key }}.exe" | tee out/sha256.txt
+          python3 -c 'from pathlib import Path; p=next(Path("out").glob("*.exe")); b=p.read_bytes()[:16]; print("MAGIC",b); assert b[:2]==b"MZ","NOT_PE"; print("MZ_OK")'
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: kovcheg-wayback-${{ matrix.key }}
+          path: out/
+          if-no-files-found: error
+          compression-level: 0
