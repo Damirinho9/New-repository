@@ -1,0 +1,69 @@
+name: Access Runtime QueryDefs 7351919
+
+on:
+  push:
+    branches:
+      - access-7351919-native
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Build base native ACCDB
+        working-directory: access7351919
+        shell: pwsh
+        run: mvn -B -q clean compile exec:java "-Dexec.mainClass=CreateAccessDb"
+      - name: Install official Microsoft Access Runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://c2rsetup.officeapps.live.com/c2r/download.aspx?ProductreleaseID=AccessRuntimeRetail&language=en-us&platform=x64'
+          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\AccessRuntime.exe"
+          Start-Process -FilePath "$env:RUNNER_TEMP\AccessRuntime.exe" -ArgumentList '/quiet' -Wait
+          Start-Sleep -Seconds 10
+      - name: Create native saved Access queries with DAO
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dbPath = (Get-ChildItem 'access7351919/out/*.accdb' | Select-Object -First 1).FullName
+          function Decode([string]$s) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s)) }
+          $name1 = Decode '0JLRgdC1INC00LXQu9CwINGB0L4g0YHRgtCw0YLRg9GB0L7QvCDQsiDQv9GA0L7QuNC30LLQvtC00YHRgtCy0LU='
+          $sql1 = Decode 'U0VMRUNUICogRlJPTSBb0JTQtdC70LBdIFdIRVJFIFvQodGC0LDRgtGD0YFdPSfQkiDQv9GA0L7QuNC30LLQvtC00YHRgtCy0LUnIE9SREVSIEJZIFvQlNCw0YLQsF07'
+          $name2 = Decode '0JrQvtC70LjRh9C10YHRgtCy0L4g0LTQtdC7INC/0L4g0YHRgtCw0YLRjNGP0Lw='
+          $sql2 = Decode 'U0VMRUNUIFvQodGC0LDRgtGM0Y9dLCBDb3VudCgqKSBBUyBb0JrQvtC70LjRh9C10YHRgtCy0L7QlNC10LtdIEZST00gW9CU0LXQu9CwXSBHUk9VUCBCWSBb0KHRgtCw0YLRjNGPXSBPUkRFUiBCWSBb0KHRgtCw0YLRjNGPXTs='
+
+          $access = New-Object -ComObject Access.Application
+          try {
+            $access.OpenCurrentDatabase($dbPath)
+            $db = $access.CurrentDb()
+            foreach ($n in @($name1,$name2)) { try { $db.QueryDefs.Delete($n) } catch {} }
+            $q1 = $db.CreateQueryDef($name1, $sql1)
+            $q2 = $db.CreateQueryDef($name2, $sql2)
+            $q1.Close(); $q2.Close()
+            $db.QueryDefs.Refresh()
+            $names = @(); foreach ($q in $db.QueryDefs) { $names += $q.Name }
+            if ($names -notcontains $name1) { throw 'First QueryDef missing' }
+            if ($names -notcontains $name2) { throw 'Second QueryDef missing' }
+            Write-Host 'ACCESS_QUERYDEFS=PASS'
+            Write-Host ('QUERYDEF_COUNT=' + $names.Count)
+            $db.Close()
+            $access.CloseCurrentDatabase()
+          } finally {
+            try { $access.Quit() } catch {}
+          }
+      - name: Upload completed native Access database
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7351919-access-querydefs-native
+          path: |
+            access7351919/out/*.accdb
+            access7351919/out/query_*.csv
+          if-no-files-found: error
