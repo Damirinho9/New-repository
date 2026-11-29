@@ -38,6 +38,12 @@ jobs:
           echo "TUNNEL_URL=$URL"
           echo "$URL" > tunnel-url.txt
           echo "PUBLIC_TUNNEL_CREATED=1"
+      - name: Publish tunnel URL
+        uses: actions/upload-artifact@v4
+        with:
+          name: clean-car-hub-tunnel-url
+          path: tunnel-url.txt
+          retention-days: 1
       - name: Keep tunnel alive
         run: |
           echo "E2E_WINDOW_OPEN=1"
