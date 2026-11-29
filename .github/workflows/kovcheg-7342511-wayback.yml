@@ -1,0 +1,27 @@
+name: kovcheg-7342511-wayback-installer
+
+on:
+  push:
+    branches:
+      - kovcheg-7342511-native
+  workflow_dispatch:
+
+jobs:
+  wayback:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Query Wayback for official installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/kovcheg_wayback_installer.py
+          file out_wayback/KovchegSetup_29_03_21.exe
+          sha256sum out_wayback/KovchegSetup_29_03_21.exe | tee out_wayback/KovchegSetup_29_03_21.sha256
+      - name: Upload Wayback evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kovcheg-wayback-installer
+          path: out_wayback/
+          if-no-files-found: warn
