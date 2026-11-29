@@ -1,0 +1,136 @@
+name: QGIS 951040 final review
+on:
+  push:
+    branches: [qgis-951040-komsomolskoe]
+    paths: ['.github/workflows/qgis-951040-clean.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  finish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: QGIS-951040
+          run-id: 46246151214
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: original
+      - name: Install QGIS
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-qgis qgis-providers poppler-utils
+      - name: Refine existing project and verify
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          cat > refine.py <<'PY'
+          from pathlib import Path
+          import shutil, tempfile, zipfile
+          from qgis.core import *
+          from qgis.PyQt.QtGui import QFont, QColor
+          from qgis.PyQt.QtCore import Qt
+          app=QgsApplication([],False); app.initQgis()
+          p=QgsProject.instance()
+          orig=Path('original').resolve()
+          assert p.read(str(orig/'Комсомольское_озеро.qgz'))
+          assert len(p.mapLayers())==4
+          root=Path('delivery').resolve(); root.mkdir()
+          dest=root/'Комсомольское озеро'; dest.mkdir()
+          d=dest/'Исходные данные'; d.mkdir()
+          gp=d/'Тематические слои.gpkg'; tif=d/'Спутниковая подложка.tif'
+          shutil.copy2(orig/'data/komsomolskoe.gpkg',gp)
+          shutil.copy2(orig/'data/reference_background.tif',tif)
+          names={'lake':'Комсомольское озеро','samples':'Точки отбора проб','zone':'Водоохранная зона (по образцу)'}
+          vls={}
+          for layer in p.mapLayers().values():
+              style=QgsMapLayerStyle(); style.readFromLayer(layer)
+              if isinstance(layer,QgsVectorLayer):
+                  table=layer.source().split('layername=')[1]
+                  layer.setDataSource(str(gp)+'|layername='+table,names[table],'ogr')
+                  style.writeToLayer(layer); layer.setName(names[table]); vls[table]=layer
+                  assert layer.isValid()
+                  assert layer.startEditing()
+                  for f in layer.getFeatures():
+                      source={'lake':'Береговая линия по образцу; геопривязка ориентировочная.','samples':'Положение по образцу; координаты ориентировочные.','zone':'Граница по образцу; официальный статус не подтверждён.'}[table]
+                      assert layer.changeAttributeValue(f.id(),layer.fields().indexFromName('source'),source)
+                  assert layer.commitChanges()
+                  aliases={'name':'Название','source':'Источник данных','id':'Номер','longitude':'Долгота (ориент.)','latitude':'Широта (ориент.)'}
+                  for field,alias in aliases.items():
+                      idx=layer.fields().indexFromName(field)
+                      if idx>=0: layer.setFieldAlias(idx,alias)
+              else:
+                  layer.setDataSource(str(tif),'Спутниковая подложка (из образца)','gdal')
+                  style.writeToLayer(layer); layer.setName('Спутниковая подложка (из образца)')
+                  assert layer.isValid()
+                  md=layer.metadata(); md.setTitle('Спутниковая подложка (из образца)'); md.setAbstract('Растровый фрагмент предоставленной карты. Исходный снимок отдельно отсутствует. Участки, закрытые исходными обозначениями, частично восстановлены или прозрачны. Геопривязка ориентировочная.'); layer.setMetadata(md)
+          # Move point 2 label toward the water; retain original positions of the points.
+          samples=vls['samples']; pal=samples.labeling().settings()
+          props=pal.dataDefinedProperties()
+          props.setProperty(QgsPalLayerSettings.PositionX,QgsProperty.fromExpression('CASE WHEN "id"=2 THEN $x+16 END'))
+          props.setProperty(QgsPalLayerSettings.PositionY,QgsProperty.fromExpression('CASE WHEN "id"=2 THEN $y-32 END'))
+          props.setProperty(QgsPalLayerSettings.Hali,QgsProperty.fromExpression("'Left'"))
+          props.setProperty(QgsPalLayerSettings.Vali,QgsProperty.fromExpression("'Bottom'"))
+          pal.setDataDefinedProperties(props)
+          samples.setLabeling(QgsVectorLayerSimpleLabeling(pal)); samples.setLabelsEnabled(True)
+          vls['lake'].renderer().symbol().symbolLayer(0).setStrokeWidth(0.13)
+          layout=p.layoutManager().layouts()[0]
+          maps=[i for i in layout.items() if isinstance(i,QgsLayoutItemMap)]
+          assert len(maps)==1
+          mp=maps[0]; assert abs(mp.scale()-8000)<1
+          for item in layout.items():
+              if isinstance(item,QgsLayoutItemLabel):
+                  item.setText('Геопривязка ориентировочная. Точки и граница зоны оцифрованы по образцу.')
+                  item.setFont(QFont('DejaVu Sans',7))
+              elif isinstance(item,QgsLayoutItemScaleBar):
+                  item.attemptMove(QgsLayoutPoint(168.7,159.5))
+                  item.attemptResize(QgsLayoutSize(19.8,8.9))
+                  item.setFont(QFont('DejaVu Sans',10))
+              elif isinstance(item,QgsLayoutItemLegend):
+                  item.adjustBoxSize()
+          p.setTitle('Карта Комсомольского озера')
+          md=p.metadata(); md.setTitle('Карта Комсомольского озера'); md.setAbstract('Комсомольское озеро, Нижневартовск. Тематические объекты оцифрованы по предоставленной карте. Геопривязка ориентировочная.'); p.setMetadata(md)
+          p.setFilePathStorage(Qgis.FilePathType.Relative)
+          project=dest/'Комсомольское озеро.qgz'; p.setFileName(str(project)); assert p.write()
+          pdf=dest/'Карта Комсомольского озера.pdf'
+          settings=QgsLayoutExporter.PdfExportSettings(); settings.dpi=300
+          assert QgsLayoutExporter(layout).exportToPdf(str(pdf),settings)==QgsLayoutExporter.Success
+          (dest/'Источники данных.txt').write_text('Комсомольское озеро, Нижневартовск\n\nИсточник: предоставленный PDF-образец карты (масштаб 1:8 000).\nПодложка: фрагмент изображения из образца. Исходный спутниковый снимок отдельно не предоставлен; участки под исходными условными обозначениями частично восстановлены или оставлены прозрачными.\nТематические слои: береговая линия, три точки отбора проб, контур водоохранной зоны оцифрованы по образцу. Координаты точек ориентировочные, не являются результатом полевых измерений; официальный статус границы зоны не подтверждён.\nСистема координат: WGS 84 / UTM, зона 43N (EPSG:32643). Геопривязка ориентировочная, без контрольных точек; опорная координата 60.950251° с. ш., 76.577183° в. д. (https://tur-ray.ru/nizhnevartovsk-dostoprimechatelnosti.html).\n',encoding='utf-8')
+          p.clear()
+          # Verify a relocated copy rather than original sources.
+          with tempfile.TemporaryDirectory() as t:
+              moved=Path(t)/'Карта'; shutil.copytree(dest,moved)
+              assert p.read(str(moved/project.name))
+              ls=list(p.mapLayers().values())
+              assert len(ls)==4 and all(l.isValid() for l in ls)
+              for l in ls:
+                  assert str(moved) in l.source(),l.source()
+                  if isinstance(l,QgsVectorLayer):
+                      assert l.startEditing(); l.rollBack()
+                      assert all(f.geometry().isGeosValid() for f in l.getFeatures())
+              vl=[l for l in ls if isinstance(l,QgsVectorLayer)]
+              assert sorted(l.featureCount() for l in vl)==[1,1,3]
+              ly=p.layoutManager().layouts()[0]
+              assert abs(next(i for i in ly.items() if isinstance(i,QgsLayoutItemMap)).scale()-8000)<1
+              assert QgsLayoutExporter(ly).exportToPdf(str(Path(t)/'verified.pdf'),settings)==QgsLayoutExporter.Success
+          p.clear()
+          # Keep only requested files and the raster auxiliary metadata if generated.
+          for f in dest.rglob('*'):
+              if f.is_file() and (f.name.endswith(('~','.qgz~','.gpkg-wal','.gpkg-shm'))): f.unlink()
+          final=root/'951040_Комсомольское_озеро.zip'
+          with zipfile.ZipFile(final,'w',zipfile.ZIP_DEFLATED) as z:
+              for f in dest.rglob('*'):
+                  if f.is_file(): z.write(f,f.relative_to(root))
+          with zipfile.ZipFile(final) as z: assert z.testzip() is None
+          shutil.copy2(pdf,root/'951040_Карта_Комсомольского_озера.pdf')
+          print('NATIVE_REOPEN_AND_EXPORT=PASS',Qgis.QGIS_VERSION,flush=True)
+          PY
+          /usr/bin/python3 refine.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 951040-clean
+          path: |
+            delivery/951040_Комсомольское_озеро.zip
+            delivery/951040_Карта_Комсомольского_озера.pdf
+          if-no-files-found: error
