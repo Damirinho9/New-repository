@@ -2,6 +2,10 @@ import json, pathlib, sys, time, urllib.parse, urllib.request
 
 OUT=pathlib.Path("out_wayback"); OUT.mkdir(exist_ok=True)
 targets=[
+ "https://asic.ru/media/kov/KovchegSetup.exe",
+ "http://asic.ru/media/kov/KovchegSetup.exe",
+ "https://www.asic.ru/media/kov/KovchegSetup.exe",
+ "http://www.asic.ru/media/kov/KovchegSetup.exe",
  "http://asic.ru/images/stories/sapr/KovchegSetup_29_03_21.exe",
  "http://www.asic.ru/images/stories/sapr/KovchegSetup_29_03_21.exe",
  "https://asic.ru/images/stories/sapr/KovchegSetup_29_03_21.exe",
