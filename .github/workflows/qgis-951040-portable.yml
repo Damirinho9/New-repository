@@ -1,0 +1,95 @@
+name: QGIS 951040 portability
+on:
+  push:
+    branches: [qgis-951040-komsomolskoe]
+    paths: ['.github/workflows/qgis-951040-portable.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  finish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: 951040-clean
+          run-id: 46246661611
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: original
+      - name: Install QGIS
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-qgis qgis-providers poppler-utils
+      - name: Normalize saved layout references and verify the exact final archive
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          cat > verify.py <<'PY'
+          from pathlib import Path
+          import shutil, tempfile, zipfile, io, re
+          from lxml import etree
+          from qgis.core import *
+          src=Path('original/951040_Комсомольское_озеро.zip')
+          root=Path('delivery').resolve(); root.mkdir()
+          work=Path('work').resolve(); work.mkdir()
+          with zipfile.ZipFile(src) as z: z.extractall(work)
+          dest=work/'Комсомольское озеро'
+          project=dest/'Комсомольское озеро.qgz'
+          with zipfile.ZipFile(project) as z:
+              files={n:z.read(n) for n in z.namelist()}
+          qgs=next(n for n in files if n.endswith('.qgs'))
+          xml=etree.fromstring(files[qgs])
+          sources={l.findtext('id'):(l.findtext('datasource'),l.findtext('layername')) for l in xml.findall('projectlayers/maplayer')}
+          count=0
+          for layer in xml.xpath('.//LayoutItem//Layer[@source]'):
+              if layer.text and layer.text.strip() in sources:
+                  source,name=sources[layer.text.strip()]
+                  layer.set('source',source); layer.set('name',name); count+=1
+          assert count==4,count
+          files[qgs]=etree.tostring(xml,encoding='UTF-8',xml_declaration=True,doctype='<!DOCTYPE qgis PUBLIC "http://mrcc.com/qgis.dtd" "SYSTEM">')
+          assert b'/home/runner/' not in files[qgs]
+          with zipfile.ZipFile(project,'w',zipfile.ZIP_DEFLATED) as z:
+              for name,data in files.items(): z.writestr(name,data)
+          app=QgsApplication([],False); app.initQgis(); p=QgsProject.instance()
+          assert p.read(str(project))
+          ls=list(p.mapLayers().values()); assert len(ls)==4 and all(l.isValid() for l in ls)
+          ly=p.layoutManager().layouts()[0]
+          mp=next(i for i in ly.items() if isinstance(i,QgsLayoutItemMap))
+          assert abs(mp.scale()-8000)<1 and len(mp.layers())==4
+          assert {l.id() for l in mp.layers()}=={l.id() for l in ls}
+          settings=QgsLayoutExporter.PdfExportSettings(); settings.dpi=300
+          pdf=dest/'Карта Комсомольского озера.pdf'
+          assert QgsLayoutExporter(ly).exportToPdf(str(pdf),settings)==QgsLayoutExporter.Success
+          p.clear()
+          # Native verification of the relocated project and all data.
+          final=root/'951040_Комсомольское_озеро.zip'
+          with zipfile.ZipFile(final,'w',zipfile.ZIP_DEFLATED) as z:
+              for f in dest.rglob('*'):
+                  if f.is_file() and not f.name.endswith(('.gpkg-wal','.gpkg-shm','~')): z.write(f,f.relative_to(work))
+          with tempfile.TemporaryDirectory() as t:
+              with zipfile.ZipFile(final) as z:
+                  assert z.testzip() is None; z.extractall(t)
+              pp=Path(t)/'Комсомольское озеро'/project.name
+              assert p.read(str(pp))
+              ls=list(p.mapLayers().values()); assert len(ls)==4 and all(l.isValid() for l in ls)
+              for l in ls:
+                  assert str(pp.parent) in l.source(),l.source()
+                  if isinstance(l,QgsVectorLayer):
+                      assert l.startEditing(); l.rollBack()
+                      assert all(f.geometry().isGeosValid() for f in l.getFeatures())
+              assert sorted(l.featureCount() for l in ls if isinstance(l,QgsVectorLayer))==[1,1,3]
+              ly=p.layoutManager().layouts()[0]
+              mp=next(i for i in ly.items() if isinstance(i,QgsLayoutItemMap))
+              assert abs(mp.scale()-8000)<1 and len(mp.layers())==4
+              assert QgsLayoutExporter(ly).exportToPdf(str(Path(t)/'verified.pdf'),settings)==QgsLayoutExporter.Success
+          p.clear()
+          shutil.copy2(pdf,root/'951040_Карта_Комсомольского_озера.pdf')
+          print('FINAL_PORTABILITY_NATIVE=PASS',Qgis.QGIS_VERSION,flush=True)
+          PY
+          /usr/bin/python3 verify.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 951040-portable
+          path: delivery/*
+          if-no-files-found: error
