@@ -1,0 +1,29 @@
+name: QGIS 951040
+on:
+  push:
+    branches: [qgis-951040-komsomolskoe]
+    paths: ['.github/workflows/qgis-951040.yml', 'qgis951040/**']
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install QGIS
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-qgis qgis-providers python3-opencv python3-scipy poppler-utils
+      - name: Check native environment
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: /usr/bin/python3 -c 'from qgis.core import Qgis; print("QGIS_NATIVE="+Qgis.QGIS_VERSION)'
+      - name: Build map if source is available
+        if: ${{ hashFiles('qgis951040/build.py') != '' }}
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: /usr/bin/python3 qgis951040/build.py
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('qgis951040/output/**') != '' }}
+        with:
+          name: QGIS-951040
+          path: qgis951040/output/
