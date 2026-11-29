@@ -1,4 +1,4 @@
-name: kovcheg-7342511-new-project-step4
+name: kovcheg-7342511-new-project-step5
 
 on:
   push:
@@ -89,15 +89,15 @@ jobs:
           $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height
           $g=[System.Drawing.Graphics]::FromImage($bmp)
           $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
-          $bmp.Save("$((Resolve-Path probe).Path)\new_project_step4.png",[System.Drawing.Imaging.ImageFormat]::Png)
+          $bmp.Save("$((Resolve-Path probe).Path)\new_project_step5.png",[System.Drawing.Imaging.ImageFormat]::Png)
           $g.Dispose();$bmp.Dispose()
           "PID=$($p.Id) TITLE=$($p.MainWindowTitle)" | Set-Content probe\window.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: kovcheg-new-project-step4
+          name: kovcheg-new-project-step5
           path: |
-            probe/new_project_step4.png
+            probe/new_project_step5.png
             probe/window.txt
             probe/uia_folder.txt
           if-no-files-found: error
