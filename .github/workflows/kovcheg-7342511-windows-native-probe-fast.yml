@@ -75,6 +75,6 @@ jobs:
         with:
           name: kovcheg-new-project-step2
           path: |
-          probe/new_project_step2.png
-          probe/window.txt
+            probe/new_project_step2.png
+            probe/window.txt
           if-no-files-found: error
