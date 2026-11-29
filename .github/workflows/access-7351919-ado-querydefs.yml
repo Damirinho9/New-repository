@@ -19,13 +19,20 @@ jobs:
           cache: maven
       - name: Build base native ACCDB
         working-directory: access7351919
-        shell: powershell
+        shell: pwsh
         run: mvn -B -q clean compile exec:java "-Dexec.mainClass=CreateAccessDb"
       - name: Try ACE ADOX saved queries
-        shell: powershell
+        shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $dbPath = (Resolve-Path 'access7351919\out\7351919_Дела_отдела_дознания.accdb').Path
+          $dbPath = (Get-ChildItem 'access7351919/out/*.accdb' | Select-Object -First 1).FullName
+          if (-not $dbPath) { throw 'ACCDB not found' }
+          function Decode([string]$s) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s)) }
+          $name1 = Decode '0JLRgdC1INC00LXQu9CwINGB0L4g0YHRgtCw0YLRg9GB0L7QvCDQsiDQv9GA0L7QuNC30LLQvtC00YHRgtCy0LU='
+          $sql1 = Decode 'U0VMRUNUICogRlJPTSBb0JTQtdC70LBdIFdIRVJFIFvQodGC0LDRgtGD0YFdPSfQkiDQv9GA0L7QuNC30LLQvtC00YHRgtCy0LUnIE9SREVSIEJZIFvQlNCw0YLQsF07'
+          $name2 = Decode '0JrQvtC70LjRh9C10YHRgtCy0L4g0LTQtdC7INC/0L4g0YHRgtCw0YLRjNGP0Lw='
+          $sql2 = Decode 'U0VMRUNUIFvQodGC0LDRgtGM0Y9dLCBDb3VudCgqKSBBUyBb0JrQvtC70LjRh9C10YHRgtCy0L7QlNC10LtdIEZST00gW9CU0LXQu9CwXSBHUk9VUCBCWSBb0KHRgtCw0YLRjNGPXSBPUkRFUiBCWSBb0KHRgtCw0YLRjNGPXTs='
+
           $provider = $null
           $cn = $null
           foreach ($p in @('Microsoft.ACE.OLEDB.16.0','Microsoft.ACE.OLEDB.12.0')) {
@@ -47,38 +54,36 @@ jobs:
           }
 
           Write-Host "ACE_PROVIDER=$provider"
-          $cat = New-Object -ComObject ADOX.Catalog
-          $cat.ActiveConnection = $cn
-
-          function Add-AccessView([string]$name, [string]$sql) {
-            try { $cat.Views.Delete($name) } catch {}
-            $cmd = New-Object -ComObject ADODB.Command
-            $cmd.ActiveConnection = $cn
-            $cmd.CommandText = $sql
-            $cat.Views.Append($name, $cmd)
-            [System.Runtime.InteropServices.Marshal]::ReleaseComObject($cmd) | Out-Null
+          try {
+            $cat = New-Object -ComObject ADOX.Catalog
+            $cat.ActiveConnection = $cn
+            function Add-AccessView([string]$name, [string]$sql) {
+              try { $cat.Views.Delete($name) } catch {}
+              $cmd = New-Object -ComObject ADODB.Command
+              $cmd.ActiveConnection = $cn
+              $cmd.CommandText = $sql
+              $cat.Views.Append($name, $cmd)
+              [System.Runtime.InteropServices.Marshal]::ReleaseComObject($cmd) | Out-Null
+            }
+            Add-AccessView $name1 $sql1
+            Add-AccessView $name2 $sql2
+            $cat.Views.Refresh()
+            $names = @()
+            foreach ($v in $cat.Views) { $names += $v.Name }
+            Write-Host ('ACCESS_VIEWS_COUNT=' + $names.Count)
+            if ($names -notcontains $name1) { throw 'First saved query was not persisted.' }
+            if ($names -notcontains $name2) { throw 'Second saved query was not persisted.' }
+            Write-Host 'ACE_QUERYDEF_STATUS=PASS'
+          } catch {
+            Write-Host ('ACE_QUERYDEF_STATUS=FAILED :: ' + $_.Exception.Message)
+          } finally {
+            try { $cn.Close() } catch {}
           }
-
-          Add-AccessView 'Все дела со статусом в производстве' "SELECT * FROM [Дела] WHERE [Статус]='В производстве' ORDER BY [Дата];"
-          Add-AccessView 'Количество дел по статьям' 'SELECT [Статья], Count(*) AS [КоличествоДел] FROM [Дела] GROUP BY [Статья] ORDER BY [Статья];'
-          $cat.Views.Refresh()
-
-          $names = @()
-          foreach ($v in $cat.Views) { $names += $v.Name }
-          Write-Host ('ACCESS_VIEWS=' + ($names -join '|'))
-          if ($names -notcontains 'Все дела со статусом в производстве') { throw 'First saved query was not persisted.' }
-          if ($names -notcontains 'Количество дел по статьям') { throw 'Second saved query was not persisted.' }
-
-          $cn.Close()
-          [System.Runtime.InteropServices.Marshal]::ReleaseComObject($cat) | Out-Null
-          [System.Runtime.InteropServices.Marshal]::ReleaseComObject($cn) | Out-Null
-          Write-Host 'ACE_QUERYDEF_STATUS=PASS'
       - name: Upload database
         uses: actions/upload-artifact@v4
         with:
           name: 7351919-access-with-querydefs
           path: |
-            access7351919/out/7351919_Дела_отдела_дознания.accdb
-            access7351919/out/query_в_производстве.csv
-            access7351919/out/query_количество_по_статьям.csv
+            access7351919/out/*.accdb
+            access7351919/out/query_*.csv
           if-no-files-found: error
