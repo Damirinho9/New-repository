@@ -133,3 +133,5 @@ jobs:
           name: kovcheg-windows-native-probe
           path: probe/
           if-no-files-found: error
+
+# trigger native Windows probe
