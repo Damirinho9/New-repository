@@ -1,0 +1,53 @@
+name: kovcheg-7342511-scan-asic-git-history
+on:
+  push:
+    branches: [kovcheg-7342511-native]
+  workflow_dispatch:
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone full ASIC repo history and scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out_git_scan
+          git clone --mirror https://github.com/VanZel574/Asic.git Asic.git
+          cd Asic.git
+          git rev-list --objects --all > ../out_git_scan/all_objects.txt
+          grep -Eai 'kovcheg|ковчег|media/kov|\.exe$|\.zip$|\.rar$|\.7z$|\.shm$|\.ugo$' ../out_git_scan/all_objects.txt > ../out_git_scan/interesting_objects.txt || true
+          echo "=== INTERESTING PATHS ==="
+          cat ../out_git_scan/interesting_objects.txt || true
+          
+          # Inspect candidate blobs for PE MZ or Git LFS pointers.
+          while read -r oid path; do
+            [ -n "${oid:-}" ] || continue
+            type=$(git cat-file -t "$oid" 2>/dev/null || true)
+            [ "$type" = "blob" ] || continue
+            size=$(git cat-file -s "$oid" 2>/dev/null || echo 0)
+            echo "$oid $size $path" >> ../out_git_scan/blob_candidates.txt
+            if [ "$size" -gt 0 ] && [ "$size" -lt 500000000 ]; then
+              sig=$(git cat-file blob "$oid" | head -c 64 | xxd -p | tr -d '\n' || true)
+              echo "$oid $sig $path" >> ../out_git_scan/signatures.txt
+              if [[ "$sig" == 4d5a* ]]; then
+                git cat-file blob "$oid" > ../out_git_scan/KovchegSetup_recovered.exe
+                echo "$oid $path" > ../out_git_scan/recovered_from.txt
+                sha256sum ../out_git_scan/KovchegSetup_recovered.exe > ../out_git_scan/KovchegSetup_recovered.sha256
+                echo "RECOVERED_MZ $oid $path size=$size"
+                exit 0
+              fi
+              if [[ "$sig" == 76657273696f6e2068747470733a2f2f6769742d6c66732e6769746875622e636f6d* ]]; then
+                echo "LFS_POINTER $oid $path"
+                git cat-file blob "$oid" >> ../out_git_scan/lfs_pointers.txt
+              fi
+            fi
+          done < ../out_git_scan/interesting_objects.txt
+          echo "NO_PE_FOUND"
+          exit 2
+      - name: Upload scan
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kovcheg-asic-git-history-scan
+          path: out_git_scan/
+          if-no-files-found: warn
