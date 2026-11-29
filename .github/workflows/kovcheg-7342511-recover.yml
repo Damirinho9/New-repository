@@ -4,81 +4,33 @@ on:
   push:
     branches:
       - kovcheg-7342511-native
-    paths:
-      - ".github/workflows/kovcheg-7342511-recover.yml"
   workflow_dispatch:
 
 jobs:
   recover:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - name: Recover archived asic.ru Kovcheg download pages
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p out
 
-          recover_record() {
-            local name="$1"
-            local url="$2"
-            local start="$3"
-            local end="$4"
-
-            echo "Downloading $name bytes $start-$end"
-            curl -L --fail --retry 3 -H "Range: bytes=$start-$end" "$url" -o "out/$name.warc.gz"
-            python3 - "$name" <<'PY'
-import gzip, pathlib, re, sys
-name = sys.argv[1]
-p = pathlib.Path("out") / f"{name}.warc.gz"
-raw = gzip.decompress(p.read_bytes())
-
-# Split WARC header from embedded HTTP response.
-sep = b"\r\n\r\n"
-i = raw.find(sep)
-if i < 0:
-    sep = b"\n\n"
-    i = raw.find(sep)
-if i < 0:
-    raise SystemExit("WARC header separator not found")
-http = raw[i+len(sep):]
-
-j = http.find(b"\r\n\r\n")
-sep2 = b"\r\n\r\n"
-if j < 0:
-    sep2 = b"\n\n"
-    j = http.find(sep2)
-if j < 0:
-    raise SystemExit("HTTP header separator not found")
-
-headers = http[:j].decode("latin1", "replace")
-body = http[j+len(sep2):]
-
-(pathlib.Path("out") / f"{name}.http_headers.txt").write_text(headers, encoding="utf-8")
-(pathlib.Path("out") / f"{name}.html").write_bytes(body)
-
-text = body.decode("utf-8", "replace")
-links = re.findall(r'''(?:href|src)\s*=\s*["']([^"']+)["']''', text, flags=re.I)
-interesting = [x for x in links if re.search(r'kovcheg|\.zip(?:$|\?)|\.rar(?:$|\?)|\.7z(?:$|\?)|\.exe(?:$|\?)|download|sapr', x, re.I)]
-(pathlib.Path("out") / f"{name}.links.txt").write_text("\n".join(links), encoding="utf-8")
-(pathlib.Path("out") / f"{name}.interesting_links.txt").write_text("\n".join(interesting), encoding="utf-8")
-
-print("=== HTTP HEADERS ===")
-print(headers)
-print("=== INTERESTING LINKS ===")
-for x in interesting:
-    print(x)
-PY
-          }
-
-          recover_record \
-            "asic_sapr_uch_20221207" \
+          echo "Downloading 2022 capture"
+          curl -L --fail --retry 3 \
+            -H "Range: bytes=65443433-65449362" \
             "https://data.commoncrawl.org/crawl-data/CC-MAIN-2022-49/segments/1669446711151.22/warc/CC-MAIN-20221207085208-20221207115208-00055.warc.gz" \
-            "65443433" "65449362"
+            -o "out/asic_sapr_uch_20221207.warc.gz"
+          python3 scripts/kovcheg_recover_commoncrawl.py asic_sapr_uch_20221207
 
-          recover_record \
-            "asic_sapr_uch_20211203" \
+          echo "Downloading 2021 capture"
+          curl -L --fail --retry 3 \
+            -H "Range: bytes=21615843-21622063" \
             "https://data.commoncrawl.org/crawl-data/CC-MAIN-2021-49/segments/1637964362619.23/warc/CC-MAIN-20211203091120-20211203121120-00398.warc.gz" \
-            "21615843" "21622063"
+            -o "out/asic_sapr_uch_20211203.warc.gz"
+          python3 scripts/kovcheg_recover_commoncrawl.py asic_sapr_uch_20211203
 
           echo "=== ALL INTERESTING LINKS ==="
           cat out/*.interesting_links.txt || true
