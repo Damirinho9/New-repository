@@ -1,4 +1,4 @@
-name: kovcheg-7342511-menu-native
+name: kovcheg-7342511-new-project-dialog
 
 on:
   push:
@@ -49,17 +49,19 @@ jobs:
           [System.Windows.Forms.SendKeys]::SendWait('{F10}')
           Start-Sleep 1
           [System.Windows.Forms.SendKeys]::SendWait('{DOWN}')
-          Start-Sleep 2
+          Start-Sleep 1
+          [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+          Start-Sleep 3
           $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height
           $g=[System.Drawing.Graphics]::FromImage($bmp)
           $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
-          $bmp.Save("$((Resolve-Path probe).Path)\project_menu.png",[System.Drawing.Imaging.ImageFormat]::Png)
+          $bmp.Save("$((Resolve-Path probe).Path)\new_project_dialog.png",[System.Drawing.Imaging.ImageFormat]::Png)
           $g.Dispose();$bmp.Dispose()
           "PID=$($p.Id) TITLE=$($p.MainWindowTitle)" | Set-Content probe\window.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: kovcheg-project-menu
+          name: kovcheg-new-project-dialog
           path: probe/
           if-no-files-found: error
