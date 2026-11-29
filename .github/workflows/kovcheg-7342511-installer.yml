@@ -1,0 +1,30 @@
+name: kovcheg-7342511-installer-recovery
+
+on:
+  push:
+    branches:
+      - kovcheg-7342511-native
+  workflow_dispatch:
+
+jobs:
+  recover-installer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recover official Kovcheg installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/kovcheg_recover_installer.py
+          if [ -f out/KovchegSetup_29_03_21.exe ]; then
+            file out/KovchegSetup_29_03_21.exe || true
+            sha256sum out/KovchegSetup_29_03_21.exe | tee out/KovchegSetup_29_03_21.sha256
+            stat -c '%s bytes' out/KovchegSetup_29_03_21.exe
+          fi
+      - name: Upload installer recovery evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kovcheg-installer-recovery
+          path: out/
+          if-no-files-found: warn
