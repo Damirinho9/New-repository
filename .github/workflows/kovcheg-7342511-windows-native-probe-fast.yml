@@ -1,4 +1,4 @@
-name: kovcheg-7342511-windows-native-probe-fast
+name: kovcheg-7342511-menu-native
 
 on:
   push:
@@ -15,122 +15,51 @@ permissions:
 jobs:
   probe:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 12
     steps:
-      - name: Download recovered official installer artifact
+      - name: Install Kovcheg
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force probe\source | Out-Null
-          gh run download 46301213441 --repo Damirinho9/New-repository --name kovcheg-wayback-compact --dir probe\source
-          Copy-Item probe\source\compact.exe probe\Kovchegcompact.exe
-          $size=(Get-Item probe\Kovchegcompact.exe).Length
-          $hash=(Get-FileHash probe\Kovchegcompact.exe -Algorithm SHA256).Hash.ToLower()
-          "SIZE=$size" | Tee-Object probe\download.txt
-          "SHA256=$hash" | Tee-Object probe\download.txt -Append
-          if ($size -ne 39309312) { throw "Bad size $size" }
-          if ($hash -ne '31bc7dbf20813561ce8b7738e5897ebfc29cb707736336727c6961a467298659') { throw "Bad hash $hash" }
-          'INSTALLER_MZ=PASS' | Tee-Object probe\download.txt -Append
-
-      - name: Extract embedded CABs
-        shell: powershell
-        run: |
           $ErrorActionPreference='Stop'
-          $src=[IO.File]::ReadAllBytes('probe\Kovchegcompact.exe')
-          function Slice([int]$offset,[int]$length,[string]$dest) {
-            $out=New-Object byte[] $length
-            [Array]::Copy($src,$offset,$out,0,$length)
-            [IO.File]::WriteAllBytes($dest,$out)
-          }
+          New-Item -ItemType Directory -Force probe\source,probe\msi,probe\vc | Out-Null
+          gh run download 46301213441 --repo Damirinho9/New-repository --name kovcheg-wayback-compact --dir probe\source
+          $src=[IO.File]::ReadAllBytes('probe\source\compact.exe')
+          function Slice([int]$off,[int]$len,[string]$dest){$b=New-Object byte[] $len;[Array]::Copy($src,$off,$b,0,$len);[IO.File]::WriteAllBytes($dest,$b)}
           Slice 1182552 31063682 'probe\Kovcheg_msi.cab'
           Slice 32246236 4195139 'probe\vcredist.cab'
-          New-Item -ItemType Directory -Force probe\msi,probe\vc | Out-Null
-          & expand.exe probe\Kovcheg_msi.cab probe\msi\Kovcheg.msi | Out-File probe\expand_msi.txt
-          & expand.exe probe\vcredist.cab probe\vc\vcredist_x86.exe | Out-File probe\expand_vc.txt
-          if (!(Test-Path probe\msi\Kovcheg.msi)) { throw 'NO_MSI' }
-          'EMBEDDED_MSI=PASS' | Tee-Object probe\extract_status.txt
-
-      - name: Inspect MSI and perform administrative extraction
-        shell: powershell
-        run: |
-          $ErrorActionPreference='Continue'
+          & expand.exe probe\Kovcheg_msi.cab probe\msi\Kovcheg.msi | Out-Null
+          & expand.exe probe\vcredist.cab probe\vc\vcredist_x86.exe | Out-Null
+          Start-Process probe\vc\vcredist_x86.exe -ArgumentList '/q:a /c:"msiexec /i vcredist.msi /qn"' -Wait
           $msi=(Resolve-Path probe\msi\Kovcheg.msi).Path
-          $admin='C:\KovchegAdmin'
-          New-Item -ItemType Directory -Force $admin | Out-Null
-          $args="/a `"$msi`" /qn TARGETDIR=`"$admin`" /l*v `"$((Resolve-Path probe).Path)\admin.log`""
-          $p=Start-Process msiexec.exe -ArgumentList $args -Wait -PassThru
-          "ADMIN_EXIT=$($p.ExitCode)" | Tee-Object probe\admin_exit.txt
-          Get-ChildItem $admin -Recurse -ErrorAction SilentlyContinue |
-            Select-Object FullName,Length |
-            Format-Table -AutoSize | Out-String -Width 400 | Set-Content probe\admin_tree.txt
-          Get-ChildItem $admin -Recurse -Filter *.exe -ErrorAction SilentlyContinue |
-            Select-Object FullName,Length |
-            Format-Table -AutoSize | Out-String -Width 400 | Set-Content probe\admin_exes.txt
-
-      - name: Install VC runtime and Kovcheg MSI
+          $p=Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
+          if($p.ExitCode -ne 0){throw "MSI_EXIT=$($p.ExitCode)"}
+      - name: Open Project menu
         shell: powershell
         run: |
-          $ErrorActionPreference='Continue'
-          if (Test-Path probe\vc\vcredist_x86.exe) {
-            $vp=Start-Process probe\vc\vcredist_x86.exe -ArgumentList '/q:a /c:"msiexec /i vcredist.msi /qn"' -Wait -PassThru
-            "VC_EXIT=$($vp.ExitCode)" | Tee-Object probe\vc_exit.txt
-          }
-          $msi=(Resolve-Path probe\msi\Kovcheg.msi).Path
-          $log="$((Resolve-Path probe).Path)\install.log"
-          $args="/i `"$msi`" /qn /norestart /l*v `"$log`""
-          $ip=Start-Process msiexec.exe -ArgumentList $args -Wait -PassThru
-          "MSI_EXIT=$($ip.ExitCode)" | Tee-Object probe\msi_exit.txt
-
-      - name: Find and launch Kovcheg
-        shell: powershell
-        run: |
-          $ErrorActionPreference='Continue'
-          $roots=@('C:\Program Files','C:\Program Files (x86)','C:\KovchegAdmin')
-          $all=@()
-          foreach($root in $roots) {
-            if(Test-Path $root) {
-              $all += Get-ChildItem $root -Recurse -Filter *.exe -ErrorAction SilentlyContinue |
-                Where-Object { $_.FullName -match '(?i)Kovcheg|Ковчег' }
-            }
-          }
-          $all | Select-Object FullName,Length | Format-Table -AutoSize |
-            Out-String -Width 400 | Set-Content probe\exe_candidates.txt
-          $app=$all | Where-Object { $_.Name -match '(?i)^Kovcheg.*\.exe$' -and $_.Name -notmatch '(?i)Setup|Uninst' } | Select-Object -First 1
-          if(!$app) { $app=$all | Select-Object -First 1 }
-          if(!$app) {
-            'KOVCHEG_START=FAIL_NO_EXE' | Set-Content probe\launch_status.txt
-            exit 0
-          }
-          "APP=$($app.FullName)" | Set-Content probe\launch_status.txt
-          $proc=Start-Process $app.FullName -WorkingDirectory $app.DirectoryName -PassThru
-          Start-Sleep 12
-          $plist=Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Id -eq $proc.Id -or $_.ProcessName -match '(?i)Kovcheg' } |
-            Select-Object Id,ProcessName,MainWindowTitle,Responding,Path
-          $plist | Format-List | Out-String -Width 400 | Set-Content probe\processes.txt
           Add-Type -AssemblyName System.Windows.Forms
           Add-Type -AssemblyName System.Drawing
+          $app='C:\Program Files (x86)\TCEN\Kovcheg\Kovcheg.exe'
+          $p=Start-Process $app -WorkingDirectory (Split-Path $app) -PassThru
+          Start-Sleep 12
+          $ws=New-Object -ComObject WScript.Shell
+          $null=$ws.AppActivate($p.Id)
+          Start-Sleep 2
+          [System.Windows.Forms.SendKeys]::SendWait('{F10}')
+          Start-Sleep 1
+          [System.Windows.Forms.SendKeys]::SendWait('{DOWN}')
+          Start-Sleep 2
           $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height
           $g=[System.Drawing.Graphics]::FromImage($bmp)
           $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
-          $bmp.Save("$((Resolve-Path probe).Path)\desktop.png",[System.Drawing.Imaging.ImageFormat]::Png)
+          $bmp.Save("$((Resolve-Path probe).Path)\project_menu.png",[System.Drawing.Imaging.ImageFormat]::Png)
           $g.Dispose();$bmp.Dispose()
-          $win=$plist | Where-Object { $_.MainWindowTitle -match '(?i)Ковчег|Kovcheg' } | Select-Object -First 1
-          if($win) {
-            'KOVCHEG_START=PASS' | Add-Content probe\launch_status.txt
-            "WINDOW=$($win.MainWindowTitle)" | Add-Content probe\launch_status.txt
-          } elseif(Get-Process -Id $proc.Id -ErrorAction SilentlyContinue) {
-            'KOVCHEG_PROCESS_ALIVE=PASS_WINDOW_UNCONFIRMED' | Add-Content probe\launch_status.txt
-          } else {
-            'KOVCHEG_START=FAIL_PROCESS_EXITED' | Add-Content probe\launch_status.txt
-          }
-
-      - name: Upload native evidence
+          "PID=$($p.Id) TITLE=$($p.MainWindowTitle)" | Set-Content probe\window.txt
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: kovcheg-windows-native-probe-fast
+          name: kovcheg-project-menu
           path: probe/
           if-no-files-found: error
