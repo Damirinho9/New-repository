@@ -36,7 +36,7 @@ points=[px(416,449),px(420,268),px(304,274)]
 # Clean raster: underlying water was covered in original, so leave it transparent.
 mask=np.zeros((h,w),np.uint8)
 cv2.fillPoly(mask,[lake.astype(np.int32)],255)
-alpha=255-cv2.dilate(mask,np.ones((3,3),np.uint8))
+alpha=255-cv2.erode(mask,np.ones((5,5),np.uint8))
 # Remove magenta thematic stroke and the small text outside the lake by local inpainting.
 r,g,bl=rgb[:,:,0],rgb[:,:,1],rgb[:,:,2]
 pink=((r>150)&(r-g>35)&(bl-g>12)&(r-bl>10)).astype(np.uint8)*255
@@ -44,8 +44,15 @@ corr=np.zeros((h,w),np.uint8); cv2.polylines(corr,[zone.astype(np.int32)],True,2
 pink=cv2.bitwise_and(pink,corr)
 pink=cv2.dilate(pink,np.ones((7,7),np.uint8))
 im=cv2.inpaint(im,pink,5,cv2.INPAINT_TELEA)
+# Remove source label where it extends onto the bank.
+lab=np.zeros((h,w),np.uint8)
+cv2.rectangle(lab,tuple(map(int,px(428,248))),tuple(map(int,px(490,265))),255,-1)
+hsv=cv2.cvtColor(im,cv2.COLOR_BGR2HSV)
+purple=((hsv[:,:,0]>115)&(hsv[:,:,0]<170)&(hsv[:,:,1]>45)).astype(np.uint8)*255
+txt=cv2.dilate(cv2.bitwise_and(lab,purple),np.ones((7,7),np.uint8))
+im=cv2.inpaint(im,txt,5,cv2.INPAINT_TELEA)
 # Source scale label is covered by the new scale label in layout.
-cv2.rectangle(alpha,tuple(map(int,px(619,585))),tuple(map(int,px(687,615))),0,-1)
+cv2.rectangle(alpha,tuple(map(int,px(619,585))),tuple(map(int,px(689,616))),0,-1)
 app=QgsApplication([],False); app.initQgis()
 pr=QgsProject.instance()
 crs=QgsCoordinateReferenceSystem('EPSG:32643'); pr.setCrs(crs)
@@ -96,7 +103,7 @@ water.renderer().setSymbol(QgsFillSymbol.createSimple({'color':'163,188,217,255'
 border.renderer().setSymbol(QgsLineSymbol.createSimple({'line_color':'232,75,147,255','line_width':'0.65','line_style':'dash','capstyle':'flat','joinstyle':'round'}))
 samples.renderer().setSymbol(QgsMarkerSymbol.createSimple({'name':'circle','color':'144,76,155,255','outline_color':'108,49,125,255','outline_width':'0.25','size':'3.9'}))
 pal=QgsPalLayerSettings(); pal.fieldName='name'; pal.placement=Qgis.LabelPlacement.OrderedPositionsAroundPoint
-fmt=QgsTextFormat(); font=QFont('DejaVu Sans',10); font.setItalic(True); fmt.setFont(font); fmt.setSize(10); fmt.setColor(QColor('#63237b')); pal.setFormat(fmt); pal.dist=1.5
+fmt=QgsTextFormat(); font=QFont('DejaVu Sans',10); font.setItalic(True); fmt.setFont(font); fmt.setSize(10); fmt.setColor(QColor('#63237b')); pal.setFormat(fmt); pal.dist=2.0
 samples.setLabeling(QgsVectorLayerSimpleLabeling(pal)); samples.setLabelsEnabled(True)
 bg=QgsRasterLayer(str(tif),'Подложка из образца'); assert bg.isValid()
 for v in [bg,water,border,samples]: pr.addMapLayer(v)
@@ -112,11 +119,11 @@ frame=QgsLayoutItemShape(layout); frame.setShapeType(QgsLayoutItemShape.Rectangl
 mp=QgsLayoutItemMap(layout); place(mp,21.2,18.9,mm_w,mm_w*h/w); mp.setCrs(crs); mp.setLayers([samples,border,water,bg]); mp.setKeepLayerSet(True); mp.zoomToExtent(extent); mp.setScale(8000); mp.setFrameEnabled(True); mp.setFrameStrokeWidth(QgsLayoutMeasurement(.28))
 def label(txt,x,y,ww,hh,sz=10):
     ob=QgsLayoutItemLabel(layout); ob.setText(txt); ob.setFont(QFont('DejaVu Sans',sz)); ob.setMargin(0); place(ob,x,y,ww,hh); return ob
-scale=QgsLayoutItemScaleBar(layout); scale.setStyle('Numeric'); scale.setLinkedMap(mp); scale.setFont(QFont('DejaVu Sans',10)); scale.setBackgroundEnabled(True); scale.setBackgroundColor(QColor('white')); scale.setFrameEnabled(True); place(scale,169,160.3,18.4,7.5)
-legend=QgsLayoutItemLegend(layout); legend.setTitle('Условные обозначения'); legend.setAutoUpdateModel(False); lr=legend.model().rootGroup(); lr.clear()
+scale=QgsLayoutItemScaleBar(layout); scale.setStyle('Numeric'); scale.setLinkedMap(mp); nf=QgsBasicNumericFormat(); nf.setShowThousandsSeparator(True); nf.setThousandsSeparator(' '); nf.setNumberDecimalPlaces(0); scale.setNumericFormat(nf); scale.setFont(QFont('DejaVu Sans',10)); scale.setBackgroundEnabled(True); scale.setBackgroundColor(QColor('white')); scale.setFrameEnabled(True); place(scale,169,160.3,18.4,7.5)
+legend=QgsLayoutItemLegend(layout); legend.setTitle('Условные обозначения'); legend.setAutoUpdateModel(False); lr=legend.model().rootGroup(); lr.removeAllChildren()
 for v in [water,samples,border]: lr.addLayer(v)
 legend.setStyleFont(QgsLegendStyle.Title,QFont('DejaVu Sans',14)); legend.setStyleFont(QgsLegendStyle.Subgroup,QFont('DejaVu Sans',10)); legend.setStyleFont(QgsLegendStyle.SymbolLabel,QFont('DejaVu Sans',10)); legend.setSymbolWidth(7.5); legend.setSymbolHeight(4); legend.setBoxSpace(0); place(legend,23,170.5,135,29)
-label('Контур и точки восстановлены по образцу. Геопривязка ориентировочная.',23,200,163,6,7)
+label('Точки и граница зоны восстановлены по образцу. Геопривязка ориентировочная.',23,200,163,6,7)
 pr.layoutManager().addLayout(layout)
 project=out/'Комсомольское_озеро.qgz'; pr.setFileName(str(project)); assert pr.write()
 pdfout=out/'Комсомольское_озеро.pdf'
