@@ -1,0 +1,89 @@
+name: kovcheg-7342511-uia-dump
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/kovcheg-7342511-uia-dump.yml"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  dump:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Install Kovcheg
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force out\source,out\msi,out\vc | Out-Null
+          gh run download 46301213441 --repo Damirinho9/New-repository --name kovcheg-wayback-compact --dir out\source
+          $src=[IO.File]::ReadAllBytes('out\source\compact.exe')
+          function Slice([int]$off,[int]$len,[string]$dest){$b=New-Object byte[] $len;[Array]::Copy($src,$off,$b,0,$len);[IO.File]::WriteAllBytes($dest,$b)}
+          Slice 1182552 31063682 out\Kovcheg_msi.cab
+          Slice 32246236 4195139 out\vcredist.cab
+          & expand.exe out\Kovcheg_msi.cab out\msi\Kovcheg.msi | Out-Null
+          & expand.exe out\vcredist.cab out\vc\vcredist_x86.exe | Out-Null
+          $vp=Start-Process out\vc\vcredist_x86.exe -ArgumentList '/q:a /c:"msiexec /i vcredist.msi /qn"' -Wait -PassThru
+          $msi=(Resolve-Path out\msi\Kovcheg.msi).Path
+          $ip=Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
+          "VC=$($vp.ExitCode) MSI=$($ip.ExitCode)" | Set-Content out\install.txt
+
+      - name: Launch and dump UI Automation tree
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Continue'
+          $app='C:\Program Files (x86)\TCEN\Kovcheg\Kovcheg.exe'
+          $p=Start-Process $app -WorkingDirectory (Split-Path $app) -PassThru
+          Start-Sleep 12
+          Add-Type -AssemblyName UIAutomationClient
+          Add-Type -AssemblyName UIAutomationTypes
+          Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class NativeWin {
+ [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+ [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hWnd,int nCmdShow);
+}
+"@
+          $p.Refresh()
+          "PID=$($p.Id) HANDLE=$($p.MainWindowHandle) TITLE=$($p.MainWindowTitle)" | Set-Content out\window.txt
+          if($p.MainWindowHandle -ne 0){
+            [NativeWin]::ShowWindowAsync($p.MainWindowHandle,9)|Out-Null
+            [NativeWin]::SetForegroundWindow($p.MainWindowHandle)|Out-Null
+          }
+          Start-Sleep 2
+          $root=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+          function Walk($el,[int]$depth,[System.Collections.Generic.List[string]]$lines){
+            if($null -eq $el -or $depth -gt 8){return}
+            try{
+              $c=$el.Current
+              $rect=$c.BoundingRectangle
+              $lines.Add(("{0}Name=[{1}] Type={2} AutoId=[{3}] Class=[{4}] Enabled={5} Focusable={6} Rect={7},{8},{9},{10}" -f ('  '*$depth),$c.Name,$c.ControlType.ProgrammaticName,$c.AutomationId,$c.ClassName,$c.IsEnabled,$c.IsKeyboardFocusable,[int]$rect.X,[int]$rect.Y,[int]$rect.Width,[int]$rect.Height))
+              $walker=[System.Windows.Automation.TreeWalker]::ControlViewWalker
+              $ch=$walker.GetFirstChild($el)
+              while($null -ne $ch){Walk $ch ($depth+1) $lines; $ch=$walker.GetNextSibling($ch)}
+            }catch{}
+          }
+          $lines=New-Object 'System.Collections.Generic.List[string]'
+          Walk $root 0 $lines
+          $lines | Set-Content out\uia_tree.txt -Encoding UTF8
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height
+          $g=[System.Drawing.Graphics]::FromImage($bmp);$g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
+          $bmp.Save("$((Resolve-Path out).Path)\desktop.png",[System.Drawing.Imaging.ImageFormat]::Png);$g.Dispose();$bmp.Dispose()
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kovcheg-uia-dump
+          path: out/
+          if-no-files-found: error
