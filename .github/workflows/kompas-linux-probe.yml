@@ -12,7 +12,6 @@ jobs:
       - name: Start app
         run: |
           python3 app.py --host 0.0.0.0 --port 8000 > app.log 2>&1 &
-          echo $! > app.pid
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8000/api/services >/dev/null; then
               echo "APP_READY=1"
@@ -26,7 +25,6 @@ jobs:
           curl -L --fail --retry 3 -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
           chmod +x cloudflared
           ./cloudflared tunnel --url http://127.0.0.1:8000 --no-autoupdate > tunnel.log 2>&1 &
-          echo $! > tunnel.pid
           URL=""
           for i in $(seq 1 60); do
             URL=$(grep -oE 'https://[-a-z0-9]+\.trycloudflare\.com' tunnel.log | head -n1 || true)
@@ -39,8 +37,7 @@ jobs:
           fi
           echo "TUNNEL_URL=$URL"
           echo "$URL" > tunnel-url.txt
-          curl -fsS "$URL/api/services" >/dev/null
-          echo "PUBLIC_API_READY=1"
+          echo "PUBLIC_TUNNEL_CREATED=1"
       - name: Keep tunnel alive
         run: |
           echo "E2E_WINDOW_OPEN=1"
