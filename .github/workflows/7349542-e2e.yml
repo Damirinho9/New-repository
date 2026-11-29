@@ -1,0 +1,170 @@
+name: 7349542 browser E2E and screenshots
+on:
+  workflow_dispatch:
+  push:
+    branches: [studwork-7349542-final]
+    paths:
+      - '.github/workflows/7349542-e2e.yml'
+permissions:
+  contents: read
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: timetable
+          POSTGRES_USER: timetable
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: timetable
+      POSTGRES_USER: timetable
+      POSTGRES_PASSWORD: ci-only-password
+      DJANGO_SECRET_KEY: ci-only-not-for-deployment
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+      DJANGO_DEBUG: 0
+      DEMO_USERNAME: demo7349542
+      DEMO_PASSWORD: Demo7349542-CI-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install application and browser
+        working-directory: studwork-7349542
+        run: |
+          pip install -r requirements.txt
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Prepare PostgreSQL application
+        working-directory: studwork-7349542
+        run: |
+          python manage.py migrate --noinput
+          python manage.py seed
+          python manage.py collectstatic --noinput
+      - name: Start Gunicorn
+        working-directory: studwork-7349542
+        run: |
+          gunicorn config.wsgi:application --bind 127.0.0.1:8000 --daemon
+          for i in {1..20}; do curl -fsS http://127.0.0.1:8000/health/ && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8000/health/
+      - name: Browser E2E
+        working-directory: studwork-7349542
+        run: |
+          mkdir -p e2e_screenshots e2e_downloads
+          cat > /tmp/e2e.py <<'PY'
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+
+          base = "http://127.0.0.1:8000"
+          shots = Path("e2e_screenshots")
+          downloads = Path("e2e_downloads")
+
+          def shot(page, name):
+              page.screenshot(path=str(shots / name), full_page=True)
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True)
+              page = browser.new_page(viewport={"width": 1440, "height": 1000})
+
+              page.goto(base + "/accounts/login/", wait_until="networkidle")
+              assert "Вход в систему" in page.locator("body").inner_text()
+              shot(page, "01_login.png")
+
+              page.get_by_label("Имя пользователя").fill("demo7349542")
+              page.get_by_label("Пароль").fill("Demo7349542-CI-only")
+              page.get_by_role("button", name="Войти").click()
+              page.wait_for_load_state("networkidle")
+              assert "Расписания" in page.locator("body").inner_text()
+              shot(page, "02_home.png")
+
+              page.goto(base + "/admin/schedule/teacher/", wait_until="networkidle")
+              assert "Преподавател" in page.locator("body").inner_text()
+              shot(page, "03_teachers.png")
+
+              page.goto(base + "/admin/schedule/studygroup/", wait_until="networkidle")
+              assert "Групп" in page.locator("body").inner_text()
+              shot(page, "04_groups.png")
+
+              page.goto(base + "/admin/schedule/room/", wait_until="networkidle")
+              assert "Аудитор" in page.locator("body").inner_text()
+              shot(page, "05_rooms.png")
+
+              page.goto(base + "/admin/schedule/plan/", wait_until="networkidle")
+              assert "Учеб" in page.locator("body").inner_text() or "Plan" in page.locator("body").inner_text()
+              shot(page, "06_plan.png")
+
+              page.goto(base + "/", wait_until="networkidle")
+              page.locator("input[name=name]").fill("E2E 2026")
+              page.get_by_role("button", name="Сформировать").click()
+              page.wait_for_load_state("networkidle")
+              assert "E2E 2026" in page.locator("body").inner_text()
+              assert page.locator("table tbody tr").count() == 8
+              shot(page, "07_generated_timetable.png")
+
+              group = page.locator("select[name=group] option").nth(1).get_attribute("value")
+              page.locator("select[name=group]").select_option(group)
+              page.get_by_role("button", name="Показать").click()
+              page.wait_for_load_state("networkidle")
+              assert page.locator("table tbody tr").count() > 0
+              shot(page, "08_filtered_timetable.png")
+
+              page.goto(base + "/timetable/1/", wait_until="networkidle")
+              rows = page.locator("table tbody tr")
+              assert rows.count() >= 2
+              first_slot = rows.nth(0).locator("select[name=slot]").input_value()
+              first_room = rows.nth(0).locator("select[name=room]").input_value()
+              conflict_row = None
+              for i in range(1, rows.count()):
+                  if rows.nth(i).locator("select[name=slot]").input_value() != first_slot:
+                      conflict_row = rows.nth(i)
+                      break
+              assert conflict_row is not None
+              conflict_row.locator("select[name=slot]").select_option(first_slot)
+              conflict_row.locator("select[name=room]").select_option(first_room)
+              conflict_row.get_by_role("button", name="Перенести").click()
+              page.wait_for_load_state("networkidle")
+              text = page.locator("body").inner_text().lower()
+              assert "конфликт" in text or "занят" in text or "недоступ" in text
+              shot(page, "09_conflict_detection.png")
+
+              with page.expect_download() as d:
+                  page.get_by_role("link", name="Экспорт CSV").click()
+              download = d.value
+              target = downloads / "timetable.csv"
+              download.save_as(str(target))
+              assert target.exists() and target.stat().st_size > 50
+              shot(page, "10_export_ready.png")
+
+              browser.close()
+          print("BROWSER_E2E=PASS")
+          print("SCREENSHOTS=10")
+          print("EXPORT=PASS")
+          PY
+          python /tmp/e2e.py
+      - name: List evidence
+        if: always()
+        working-directory: studwork-7349542
+        run: |
+          find e2e_screenshots -maxdepth 1 -type f -printf '%f %s bytes\n' | sort || true
+          ls -l e2e_downloads || true
+      - name: Upload E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7349542-e2e-evidence
+          path: |
+            studwork-7349542/e2e_screenshots/
+            studwork-7349542/e2e_downloads/
+          if-no-files-found: error
+          retention-days: 7
