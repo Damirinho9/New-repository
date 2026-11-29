@@ -1,0 +1,24 @@
+name: kovcheg-7342511-recent-commoncrawl
+on:
+  push:
+    branches: [kovcheg-7342511-native]
+  workflow_dispatch:
+jobs:
+  recent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Search recent Common Crawl for current official installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/kovcheg_recent_cc.py
+          file out_recent_cc/KovchegSetup.exe
+          sha256sum out_recent_cc/KovchegSetup.exe | tee out_recent_cc/KovchegSetup.sha256
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kovcheg-recent-commoncrawl
+          path: out_recent_cc/
+          if-no-files-found: warn
