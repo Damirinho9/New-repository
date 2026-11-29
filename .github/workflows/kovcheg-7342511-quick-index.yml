@@ -1,0 +1,29 @@
+name: kovcheg-7342511-quick-index
+
+on:
+  push:
+    branches:
+      - kovcheg-7342511-native
+  workflow_dispatch:
+
+jobs:
+  quick:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Query likely Common Crawl collections
+        shell: bash
+        run: |
+          set +e
+          for idx in CC-MAIN-2022-49 CC-MAIN-2022-40 CC-MAIN-2021-49 CC-MAIN-2021-43 CC-MAIN-2021-31; do
+            echo "=== $idx ==="
+            curl -L --max-time 20 --retry 1 --get \
+              --data-urlencode "url=http://asic.ru/images/stories/sapr/KovchegSetup_29_03_21.exe" \
+              --data-urlencode "output=json" \
+              "https://index.commoncrawl.org/${idx}-index" || true
+            echo
+            curl -L --max-time 20 --retry 1 --get \
+              --data-urlencode "url=http://www.asic.ru/images/stories/sapr/KovchegSetup_29_03_21.exe" \
+              --data-urlencode "output=json" \
+              "https://index.commoncrawl.org/${idx}-index" || true
+            echo
+          done
