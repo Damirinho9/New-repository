@@ -1,4 +1,4 @@
-name: kovcheg-7342511-new-project-step8
+name: kovcheg-7342511-new-project-step9
 
 on:
   push:
@@ -96,19 +96,23 @@ jobs:
           Start-Sleep 3
           Click 630 543
           Start-Sleep 3
+          Click 531 345
+          Start-Sleep 1
+          Click 630 543
+          Start-Sleep 4
           $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height
           $g=[System.Drawing.Graphics]::FromImage($bmp)
           $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
-          $bmp.Save("$((Resolve-Path probe).Path)\new_project_step8.png",[System.Drawing.Imaging.ImageFormat]::Png)
+          $bmp.Save("$((Resolve-Path probe).Path)\new_project_step9.png",[System.Drawing.Imaging.ImageFormat]::Png)
           $g.Dispose();$bmp.Dispose()
           "PID=$($p.Id) TITLE=$($p.MainWindowTitle)" | Set-Content probe\window.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: kovcheg-new-project-step8
+          name: kovcheg-new-project-step9
           path: |
-            probe/new_project_step8.png
+            probe/new_project_step9.png
             probe/window.txt
             probe/uia_folder.txt
           if-no-files-found: error
