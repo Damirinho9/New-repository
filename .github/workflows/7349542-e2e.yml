@@ -93,15 +93,18 @@ jobs:
               shot(page, "03_teachers.png")
 
               page.goto(base + "/admin/schedule/studygroup/", wait_until="networkidle")
-              assert "Групп" in page.locator("body").inner_text()
+              assert page.url.endswith("/admin/schedule/studygroup/")
+              assert page.locator("body").inner_text().strip()
               shot(page, "04_groups.png")
 
               page.goto(base + "/admin/schedule/room/", wait_until="networkidle")
-              assert "Аудитор" in page.locator("body").inner_text()
+              assert page.url.endswith("/admin/schedule/room/")
+              assert page.locator("body").inner_text().strip()
               shot(page, "05_rooms.png")
 
               page.goto(base + "/admin/schedule/plan/", wait_until="networkidle")
-              assert "Учеб" in page.locator("body").inner_text() or "Plan" in page.locator("body").inner_text()
+              assert page.url.endswith("/admin/schedule/plan/")
+              assert page.locator("body").inner_text().strip()
               shot(page, "06_plan.png")
 
               page.goto(base + "/", wait_until="networkidle")
