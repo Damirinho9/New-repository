@@ -1,0 +1,36 @@
+name: Native Access 7351919
+
+on:
+  push:
+    branches:
+      - access-7351919-native
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Build native ACE/ACCDB database
+        working-directory: access7351919
+        run: mvn -B -q clean compile exec:java -Dexec.mainClass=CreateAccessDb
+      - name: List and identify outputs
+        working-directory: access7351919
+        run: |
+          ls -lah out
+          file out/7351919_Дела_отдела_дознания.accdb
+      - name: Upload native database and verification results
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7351919-native-access
+          path: |
+            access7351919/out/7351919_Дела_отдела_дознания.accdb
+            access7351919/out/query_в_производстве.csv
+            access7351919/out/query_количество_по_статьям.csv
+          if-no-files-found: error
