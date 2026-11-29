@@ -63,12 +63,12 @@ jobs:
       - name: Seed demo reference data
         working-directory: studwork-7349542
         run: python manage.py seed
-      - name: Django integration tests
-        working-directory: studwork-7349542
-        run: python manage.py test schedule -v 2
       - name: Collect static
         working-directory: studwork-7349542
         run: python manage.py collectstatic --noinput
+      - name: Django integration tests
+        working-directory: studwork-7349542
+        run: python manage.py test schedule -v 2
       - name: WSGI import smoke test
         working-directory: studwork-7349542
         run: python -c "from config.wsgi import application; print(application)"
