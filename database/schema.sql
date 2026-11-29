@@ -1,0 +1,10 @@
+PRAGMA foreign_keys=ON;
+CREATE TABLE users(user_id INTEGER PRIMARY KEY,name TEXT NOT NULL,email TEXT NOT NULL UNIQUE,phone TEXT,profile_picture TEXT,role TEXT NOT NULL DEFAULT 'customer' CHECK(role IN ('customer','admin')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE services(service_id INTEGER PRIMARY KEY,name TEXT NOT NULL,description TEXT NOT NULL,category TEXT NOT NULL,price NUMERIC NOT NULL CHECK(price>=0),duration TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE appointments(appointment_id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(user_id),service_id INTEGER NOT NULL REFERENCES services(service_id),appointment_date TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','completed','cancelled')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,payment_method TEXT NOT NULL DEFAULT 'onsite' CHECK(payment_method IN ('onsite','demo')),payment_status TEXT NOT NULL DEFAULT 'unpaid' CHECK(payment_status IN ('unpaid','demo_paid')));
+CREATE UNIQUE INDEX appointment_slot ON appointments(service_id,appointment_date) WHERE status!='cancelled';
+CREATE TABLE reviews(review_id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(user_id),service_id INTEGER NOT NULL REFERENCES services(service_id),rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),content TEXT NOT NULL CHECK(length(trim(content))>0),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE gallery(gallery_id INTEGER PRIMARY KEY,service_id INTEGER NOT NULL REFERENCES services(service_id),image_url TEXT NOT NULL,description TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE blog_posts(post_id INTEGER PRIMARY KEY,title TEXT NOT NULL,content TEXT NOT NULL,author_id INTEGER NOT NULL REFERENCES users(user_id),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX idx_reviews_service ON reviews(service_id,rating);
+CREATE INDEX idx_services_category ON services(category);
