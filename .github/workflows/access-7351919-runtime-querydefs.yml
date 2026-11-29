@@ -40,10 +40,19 @@ jobs:
           $name2 = Decode '0JrQvtC70LjRh9C10YHRgtCy0L4g0LTQtdC7INC/0L4g0YHRgtCw0YLRjNGP0Lw='
           $sql2 = Decode 'U0VMRUNUIFvQodGC0LDRgtGM0Y9dLCBDb3VudCgqKSBBUyBb0JrQvtC70LjRh9C10YHRgtCy0L7QlNC10LtdIEZST00gW9CU0LXQu9CwXSBHUk9VUCBCWSBb0KHRgtCw0YLRjNGPXSBPUkRFUiBCWSBb0KHRgtCw0YLRjNGPXTs='
 
-          $access = New-Object -ComObject Access.Application
+          $engine = $null
+          foreach ($progId in @('DAO.DBEngine.160','DAO.DBEngine.120','DAO.DBEngine.36')) {
+            try {
+              $engine = New-Object -ComObject $progId
+              Write-Host "DAO_ENGINE=$progId"
+              break
+            } catch {
+              Write-Host "DAO_UNAVAILABLE=$progId :: $($_.Exception.Message)"
+            }
+          }
+          if ($null -eq $engine) { throw 'No DAO DBEngine COM class is registered.' }
+          $db = $engine.OpenDatabase($dbPath)
           try {
-            $access.OpenCurrentDatabase($dbPath)
-            $db = $access.CurrentDb()
             foreach ($n in @($name1,$name2)) { try { $db.QueryDefs.Delete($n) } catch {} }
             $q1 = $db.CreateQueryDef($name1, $sql1)
             $q2 = $db.CreateQueryDef($name2, $sql2)
@@ -54,10 +63,8 @@ jobs:
             if ($names -notcontains $name2) { throw 'Second QueryDef missing' }
             Write-Host 'ACCESS_QUERYDEFS=PASS'
             Write-Host ('QUERYDEF_COUNT=' + $names.Count)
-            $db.Close()
-            $access.CloseCurrentDatabase()
           } finally {
-            try { $access.Quit() } catch {}
+            $db.Close()
           }
       - name: Upload completed native Access database
         uses: actions/upload-artifact@v4
