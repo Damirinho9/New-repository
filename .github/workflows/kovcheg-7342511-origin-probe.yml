@@ -1,0 +1,52 @@
+name: kovcheg-7342511-old-origin-probe
+
+on:
+  push:
+    branches: [kovcheg-7342511-native]
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe historical ASIC origins
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          IPS="195.208.0.143 195.24.67.100 134.0.114.180"
+          PATHS="/images/stories/sapr/KovchegSetup_29_03_21.exe /media/kov/KovchegSetup.exe"
+          for ip in $IPS; do
+            for path in $PATHS; do
+              tag=$(echo "${ip}_${path}" | tr '/.' '__')
+              echo "=== $ip $path ===" | tee -a out/report.txt
+              set +e
+              curl -sS -L --max-time 20 --resolve asic.ru:80:$ip -H 'Host: asic.ru' \
+                -D "out/${tag}.headers" -o "out/${tag}.body" \
+                "http://asic.ru${path}"
+              rc=$?
+              set -e
+              echo "curl_rc=$rc" | tee -a out/report.txt
+              if [ -f "out/${tag}.body" ]; then
+                bytes=$(wc -c < "out/${tag}.body")
+                sig=$(xxd -p -l 8 "out/${tag}.body" || true)
+                ctype=$(grep -i '^content-type:' "out/${tag}.headers" | tail -1 | tr -d '\r' || true)
+                status=$(head -1 "out/${tag}.headers" | tr -d '\r' || true)
+                echo "status=$status bytes=$bytes sig=$sig ctype=$ctype" | tee -a out/report.txt
+                if [ "$(xxd -p -l 2 "out/${tag}.body" 2>/dev/null || true)" = "4d5a" ]; then
+                  cp "out/${tag}.body" out/KovchegSetup.exe
+                  echo "MZ_OK ip=$ip path=$path" | tee -a out/report.txt
+                  sha256sum out/KovchegSetup.exe | tee out/KovchegSetup.sha256
+                  exit 0
+                fi
+              fi
+            done
+          done
+          exit 2
+      - name: Upload probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kovcheg-old-origin-probe
+          path: out/
+          if-no-files-found: warn
