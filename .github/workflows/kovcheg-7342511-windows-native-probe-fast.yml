@@ -1,4 +1,4 @@
-name: kovcheg-7342511-new-project-step6
+name: kovcheg-7342511-new-project-step7
 
 on:
   push:
@@ -85,19 +85,28 @@ jobs:
             }catch{}
           }
           $lines | Set-Content probe\uia_folder.txt -Encoding UTF8
+          Add-Type -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls,string title); [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h,int id); [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h,uint msg,IntPtr w,IntPtr l);' -Name DialogNative -Namespace Win32
+          $fd=[Win32.DialogNative]::FindWindow('#32770','Browse For Folder')
+          if($fd -eq [IntPtr]::Zero){throw 'FOLDER_DIALOG_HANDLE_NOT_FOUND'}
+          $okh=[Win32.DialogNative]::GetDlgItem($fd,1)
+          if($okh -eq [IntPtr]::Zero){throw 'FOLDER_OK_HANDLE_NOT_FOUND'}
+          [Win32.DialogNative]::SendMessage($okh,0x00F5,[IntPtr]::Zero,[IntPtr]::Zero)|Out-Null
+          Start-Sleep 2
+          Click 630 543
+          Start-Sleep 3
           $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height
           $g=[System.Drawing.Graphics]::FromImage($bmp)
           $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
-          $bmp.Save("$((Resolve-Path probe).Path)\new_project_step6.png",[System.Drawing.Imaging.ImageFormat]::Png)
+          $bmp.Save("$((Resolve-Path probe).Path)\new_project_step7.png",[System.Drawing.Imaging.ImageFormat]::Png)
           $g.Dispose();$bmp.Dispose()
           "PID=$($p.Id) TITLE=$($p.MainWindowTitle)" | Set-Content probe\window.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: kovcheg-new-project-step6
+          name: kovcheg-new-project-step7
           path: |
-            probe/new_project_step6.png
+            probe/new_project_step7.png
             probe/window.txt
             probe/uia_folder.txt
           if-no-files-found: error
