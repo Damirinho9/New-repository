@@ -1,0 +1,50 @@
+name: kovcheg-7342511-legacy-tls-probe
+on:
+  push:
+    branches: [kovcheg-7342511-native]
+  workflow_dispatch:
+jobs:
+  legacy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe legacy TLS on historical ASIC host
+        shell: bash
+        run: |
+          set +e
+          mkdir -p legacy_tls
+          IP=195.24.67.100
+          PATHS="/images/stories/sapr/KovchegSetup_29_03_21.exe /media/kov/KovchegSetup.exe"
+          echo | openssl s_client -connect ${IP}:443 -servername asic.ru -tls1_2 -cipher 'DEFAULT:@SECLEVEL=0' > legacy_tls/openssl_tls12.txt 2>&1
+          echo | openssl s_client -connect ${IP}:443 -servername asic.ru -tls1_1 -cipher 'DEFAULT:@SECLEVEL=0' > legacy_tls/openssl_tls11.txt 2>&1
+          echo | openssl s_client -connect ${IP}:443 -servername asic.ru -tls1 -cipher 'DEFAULT:@SECLEVEL=0' > legacy_tls/openssl_tls10.txt 2>&1
+          for ver in 1.2 1.1 1.0; do
+            for p in $PATHS; do
+              tag=$(echo "${ver}_${p}" | tr '/.' '__')
+              curl -k -sS --http1.1 --max-time 20 \
+                --resolve asic.ru:443:${IP} \
+                --tlsv1.${ver#1.} --tls-max ${ver} \
+                --ciphers 'DEFAULT@SECLEVEL=0' \
+                -D legacy_tls/${tag}.headers -o legacy_tls/${tag}.body \
+                "https://asic.ru${p}" 2>legacy_tls/${tag}.err
+              rc=$?
+              echo "ver=$ver path=$p rc=$rc" | tee -a legacy_tls/report.txt
+              if [ -f legacy_tls/${tag}.headers ]; then cat legacy_tls/${tag}.headers >> legacy_tls/report.txt; fi
+              if [ -f legacy_tls/${tag}.body ]; then
+                echo "bytes=$(wc -c < legacy_tls/${tag}.body) sig=$(xxd -p -l 8 legacy_tls/${tag}.body)" >> legacy_tls/report.txt
+                if [ "$(xxd -p -l 2 legacy_tls/${tag}.body)" = "4d5a" ]; then
+                  cp legacy_tls/${tag}.body legacy_tls/KovchegSetup.exe
+                  sha256sum legacy_tls/KovchegSetup.exe | tee legacy_tls/KovchegSetup.sha256
+                  exit 0
+                fi
+              fi
+            done
+          done
+          cat legacy_tls/report.txt || true
+          exit 2
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kovcheg-legacy-tls
+          path: legacy_tls/
+          if-no-files-found: warn
