@@ -1,0 +1,120 @@
+name: kovcheg-7342511-admin-native-launch
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/kovcheg-7342511-admin-native-launch.yml"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  launch:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - name: Prepare Kovcheg administrative image
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force native\source,native\msi,C:\KovchegAdmin | Out-Null
+          gh run download 46301213441 --repo Damirinho9/New-repository --name kovcheg-wayback-compact --dir native\source
+          Copy-Item native\source\compact.exe native\Kovchegcompact.exe
+          $src=[IO.File]::ReadAllBytes('native\Kovchegcompact.exe')
+          $off=1182552; $len=31063682
+          $cab=New-Object byte[] $len
+          [Array]::Copy($src,$off,$cab,0,$len)
+          [IO.File]::WriteAllBytes('native\Kovcheg_msi.cab',$cab)
+          & expand.exe native\Kovcheg_msi.cab native\msi\Kovcheg.msi | Tee-Object native\expand.txt
+          if(!(Test-Path native\msi\Kovcheg.msi)){ throw 'MSI_EXTRACT_FAIL' }
+          $msi=(Resolve-Path native\msi\Kovcheg.msi).Path
+          $log="$((Resolve-Path native).Path)\admin.log"
+          $args="/a `"$msi`" /qn TARGETDIR=`"C:\KovchegAdmin`" /l*v `"$log`""
+          $p=Start-Process msiexec.exe -ArgumentList $args -Wait -PassThru
+          "ADMIN_EXIT=$($p.ExitCode)" | Tee-Object native\admin_status.txt
+          if($p.ExitCode -ne 0){ throw "ADMIN_EXTRACT_FAIL_$($p.ExitCode)" }
+          Get-ChildItem C:\KovchegAdmin -Recurse -ErrorAction SilentlyContinue |
+            Select-Object FullName,Length,LastWriteTime |
+            Sort-Object FullName |
+            Format-Table -AutoSize | Out-String -Width 500 | Set-Content native\tree.txt
+          Get-ChildItem C:\KovchegAdmin -Recurse -Filter *.exe -ErrorAction SilentlyContinue |
+            Select-Object FullName,Length,VersionInfo |
+            Format-List | Out-String -Width 500 | Set-Content native\exe_inventory.txt
+
+      - name: Launch candidate native executables
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Continue'
+          $cands=Get-ChildItem C:\KovchegAdmin -Recurse -Filter *.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -notmatch '(?i)unins|uninstall|setup|vcredist|dotnet' }
+          $ordered=@()
+          $ordered += $cands | Where-Object { $_.Name -match '(?i)^Kovcheg5503\.exe$' }
+          $ordered += $cands | Where-Object { $_.Name -match '(?i)^Kovcheg\.exe$' }
+          $ordered += $cands | Where-Object { $_.Name -match '(?i)Kovcheg|Ковчег' }
+          $ordered += $cands
+          $seen=@{}
+          $ordered=$ordered | Where-Object { if($seen[$_.FullName]){$false}else{$seen[$_.FullName]=$true;$true} }
+          $ordered | Select-Object FullName,Length | Format-Table -AutoSize | Out-String -Width 500 | Set-Content native\launch_candidates.txt
+          $success=$false
+          foreach($app in ($ordered | Select-Object -First 12)){
+            "TRY=$($app.FullName)" | Add-Content native\launch_attempts.txt
+            try {
+              $p=Start-Process $app.FullName -WorkingDirectory $app.DirectoryName -PassThru
+              Start-Sleep 7
+              $plist=Get-Process -ErrorAction SilentlyContinue | Where-Object {
+                $_.Id -eq $p.Id -or $_.ProcessName -match '(?i)kovcheg|sapr'
+              } | Select-Object Id,ProcessName,MainWindowTitle,Responding,Path
+              $plist | Format-List | Out-String -Width 500 | Add-Content native\launch_attempts.txt
+              $win=$plist | Where-Object { $_.MainWindowTitle -and $_.MainWindowTitle.Trim().Length -gt 0 } | Select-Object -First 1
+              if($win){
+                "KOVCHEG_START=PASS" | Set-Content native\launch_status.txt
+                "APP=$($app.FullName)" | Add-Content native\launch_status.txt
+                "PID=$($win.Id)" | Add-Content native\launch_status.txt
+                "PROCESS=$($win.ProcessName)" | Add-Content native\launch_status.txt
+                "WINDOW=$($win.MainWindowTitle)" | Add-Content native\launch_status.txt
+                $success=$true
+                break
+              }
+              if(Get-Process -Id $p.Id -ErrorAction SilentlyContinue){
+                "ALIVE_NO_TITLE=$($app.FullName)" | Add-Content native\launch_attempts.txt
+              } else {
+                "EXITED=$($app.FullName)" | Add-Content native\launch_attempts.txt
+              }
+            } catch {
+              "ERROR=$($app.FullName) :: $($_.Exception.Message)" | Add-Content native\launch_attempts.txt
+            }
+          }
+          Get-Process -ErrorAction SilentlyContinue |
+            Where-Object { $_.ProcessName -match '(?i)kovcheg|sapr' -or $_.MainWindowTitle -match '(?i)ковчег|kovcheg|сапр' } |
+            Select-Object Id,ProcessName,MainWindowTitle,Responding,Path |
+            Format-List | Out-String -Width 500 | Set-Content native\final_processes.txt
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          try {
+            $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height
+            $g=[System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
+            $bmp.Save("$((Resolve-Path native).Path)\desktop.png",[System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            'SCREENSHOT=PASS' | Add-Content native\screenshot_status.txt
+          } catch {
+            "SCREENSHOT=FAIL $($_.Exception.Message)" | Set-Content native\screenshot_status.txt
+          }
+          if(!$success){
+            'KOVCHEG_START=FAIL' | Set-Content native\launch_status.txt
+          }
+
+      - name: Upload launch evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kovcheg-admin-native-launch
+          path: native/
+          if-no-files-found: error
