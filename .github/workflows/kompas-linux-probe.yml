@@ -1,17 +1,19 @@
-name: CleanCar Hub E2E Tunnel
+name: CleanCar Hub Native Browser E2E
 on:
   push:
     branches: [clean-car-hub-7268046]
 
 jobs:
-  e2e-server:
+  browser-e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Start app
+
+      - name: Start CleanCar Hub
         run: |
           python3 app.py --host 0.0.0.0 --port 8000 > app.log 2>&1 &
+          echo $! > app.pid
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8000/api/services >/dev/null; then
               echo "APP_READY=1"
@@ -20,32 +22,82 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:8000/api/services >/dev/null
-      - name: Start Cloudflare Quick Tunnel
+
+      - name: Install Playwright Chromium
         run: |
-          curl -L --fail --retry 3 -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
-          chmod +x cloudflared
-          ./cloudflared tunnel --url http://127.0.0.1:8000 --no-autoupdate > tunnel.log 2>&1 &
-          URL=""
-          for i in $(seq 1 60); do
-            URL=$(grep -oE 'https://[-a-z0-9]+\.trycloudflare\.com' tunnel.log | head -n1 || true)
-            if [ -n "$URL" ]; then break; fi
-            sleep 1
-          done
-          if [ -z "$URL" ]; then
-            cat tunnel.log
-            exit 1
-          fi
-          echo "TUNNEL_URL=$URL"
-          echo "$URL" > tunnel-url.txt
-          echo "PUBLIC_TUNNEL_CREATED=1"
-      - name: Publish tunnel URL
+          node --version
+          npm --version
+          npm init -y
+          npm install playwright
+          npx playwright install --with-deps chromium
+
+      - name: Run real browser E2E
+        run: |
+          node e2e.js
+
+      - name: Verify E2E data in SQLite
+        run: |
+          python3 - <<'PY'
+          import json, sqlite3
+          from pathlib import Path
+
+          result = json.loads(Path('e2e-result.json').read_text(encoding='utf-8'))
+          conn = sqlite3.connect('database/clean_car_hub.db')
+          conn.row_factory = sqlite3.Row
+
+          booking_email = result['booking_email']
+          review_email = result['review_email']
+
+          booking = conn.execute(
+              """
+              SELECT COUNT(*) AS cnt, SUM(s.price) AS total
+              FROM appointments a
+              JOIN users u ON u.user_id=a.user_id
+              JOIN services s ON s.service_id=a.service_id
+              WHERE u.email=?
+              """,
+              (booking_email,)
+          ).fetchone()
+
+          review = conn.execute(
+              """
+              SELECT COUNT(*) AS cnt, MAX(r.rating) AS rating, MAX(r.content) AS content
+              FROM reviews r
+              JOIN users u ON u.user_id=r.user_id
+              WHERE u.email=?
+              """,
+              (review_email,)
+          ).fetchone()
+
+          fk = conn.execute('PRAGMA foreign_key_check').fetchall()
+          checks = {
+              'appointment_rows': booking['cnt'],
+              'appointment_total': booking['total'],
+              'review_rows': review['cnt'],
+              'review_rating': review['rating'],
+              'review_content': review['content'],
+              'foreign_key_violations': len(fk),
+          }
+          assert booking['cnt'] == 2, checks
+          assert float(booking['total']) == 1900.0, checks
+          assert review['cnt'] == 1, checks
+          assert review['rating'] == 5, checks
+          assert 'результат понравился' in review['content'], checks
+          assert not fk, fk
+
+          text = 'DB_E2E=PASS\n' + '\n'.join(f'{k}={v}' for k,v in checks.items())
+          Path('db-verification.txt').write_text(text + '\n', encoding='utf-8')
+          print(text)
+          PY
+
+      - name: Upload E2E evidence
         uses: actions/upload-artifact@v4
         with:
-          name: clean-car-hub-tunnel-url
-          path: tunnel-url.txt
+          name: clean-car-hub-native-e2e
+          path: |
+            e2e-screenshots/*.png
+            e2e-result.json
+            db-verification.txt
+            database/clean_car_hub.db
+            app.log
           retention-days: 1
-      - name: Keep tunnel alive
-        run: |
-          echo "E2E_WINDOW_OPEN=1"
-          cat tunnel-url.txt
-          sleep 1200
