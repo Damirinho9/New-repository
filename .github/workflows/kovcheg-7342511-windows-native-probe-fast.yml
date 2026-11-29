@@ -47,8 +47,8 @@ jobs:
           Slice 1182552 31063682 'probe\Kovcheg_msi.cab'
           Slice 32246236 4195139 'probe\vcredist.cab'
           New-Item -ItemType Directory -Force probe\msi,probe\vc | Out-Null
-          & expand.exe probe\Kovcheg_msi.cab -F:* probe\msi | Out-File probe\expand_msi.txt
-          & expand.exe probe\vcredist.cab -F:* probe\vc | Out-File probe\expand_vc.txt
+          & expand.exe -F:* probe\Kovcheg_msi.cab probe\msi | Out-File probe\expand_msi.txt
+          & expand.exe -F:* probe\vcredist.cab probe\vc | Out-File probe\expand_vc.txt
           if (!(Test-Path probe\msi\Kovcheg.msi)) { throw 'NO_MSI' }
           'EMBEDDED_MSI=PASS' | Tee-Object probe\extract_status.txt
 
