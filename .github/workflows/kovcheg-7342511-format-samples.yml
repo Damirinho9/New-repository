@@ -1,0 +1,54 @@
+name: kovcheg-7342511-native-format-samples
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/kovcheg-7342511-format-samples.yml"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  collect:
+    runs-on: windows-latest
+    steps:
+      - name: Build admin image and collect native samples
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force sample\source,sample\msi,C:\KovchegAdmin,sample\files | Out-Null
+          gh run download 46301213441 --repo Damirinho9/New-repository --name kovcheg-wayback-compact --dir sample\source
+          $src=[IO.File]::ReadAllBytes('sample\source\compact.exe')
+          $off=1182552; $len=31063682
+          $cab=New-Object byte[] $len
+          [Array]::Copy($src,$off,$cab,0,$len)
+          [IO.File]::WriteAllBytes('sample\Kovcheg_msi.cab',$cab)
+          & expand.exe sample\Kovcheg_msi.cab sample\msi\Kovcheg.msi | Out-Null
+          $msi=(Resolve-Path sample\msi\Kovcheg.msi).Path
+          $p=Start-Process msiexec.exe -ArgumentList "/a `"$msi`" /qn TARGETDIR=`"C:\KovchegAdmin`"" -Wait -PassThru
+          if($p.ExitCode -ne 0){throw "admin fail $($p.ExitCode)"}
+          $root='C:\KovchegAdmin\TCEN\Kovcheg'
+          Copy-Item "$root\Configuration" sample\files\Configuration -Recurse
+          Copy-Item "$root\Format" sample\files\Format -Recurse
+          New-Item -ItemType Directory -Force sample\files\Cells | Out-Null
+          foreach($n in @('INV','AND2','AND3','AND4','OR2','OR3','OR4','IA','OA','BUF','NAN2','NOR2')){
+            foreach($e in @('shm','UGO','ugo')){
+              $p="$root\Lib\Cell\GrEdit\BaseEl\5503\$n.$e"
+              if(Test-Path $p){Copy-Item $p sample\files\Cells\ -Force}
+            }
+          }
+          Copy-Item "$root\Help\Kovcheg.chm" sample\files\ -Force
+          Copy-Item "$root\Help\GREDIT.chm" sample\files\ -Force
+          Get-ChildItem "$root\Help\Book" -Filter *.pdf | Copy-Item -Destination sample\files\Book -Force -ErrorAction SilentlyContinue
+          Get-ChildItem $root -Recurse -File |
+            Where-Object { $_.Extension -match '(?i)\.shm|\.ugo|\.v|\.str|\.sch|\.test|\.tst' -and $_.FullName -notmatch '\\Lib\\Cell\\GrEdit\\BaseEl\\5503\\' } |
+            Select-Object FullName,Length | Format-Table -AutoSize | Out-String -Width 500 | Set-Content sample\files\nonlib_native_files.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kovcheg-native-format-samples
+          path: sample/files/
