@@ -88,8 +88,11 @@ jobs:
               assert "Расписания" in page.locator("body").inner_text()
               shot(page, "02_home.png")
 
-              page.goto(base + "/admin/schedule/teacher/", wait_until="networkidle")
-              assert "Преподавател" in page.locator("body").inner_text()
+              page.goto(base + "/admin/schedule/teacher/add/", wait_until="networkidle")
+              page.locator("input[name=name]").fill("E2E Преподаватель")
+              page.locator("input[name=_save]").click()
+              page.wait_for_load_state("networkidle")
+              assert "E2E Преподаватель" in page.locator("body").inner_text()
               shot(page, "03_teachers.png")
 
               page.goto(base + "/admin/schedule/studygroup/", wait_until="networkidle")
