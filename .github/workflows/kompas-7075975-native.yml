@@ -1,4 +1,4 @@
-name: KOMPAS 7075975 native final builder
+name: KOMPAS 7075975 standalone converter probe
 
 on:
   pull_request:
@@ -8,86 +8,86 @@ on:
       - '.github/workflows/kompas-7075975-native.yml'
 
 jobs:
-  native:
+  probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install KOMPAS 3D v25 + SDK
+      - name: Install official KOMPAS v25 + SDK
         shell: bash
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y wget ca-certificates gnupg xvfb openbox net-tools iproute2 libxcb-res0 libxcb-dri2-0 libxcb-xkb1
+          sudo apt-get install -y wget ca-certificates gnupg binutils file unzip
           wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
           sudo bash /tmp/ascon.sh || true
           echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
-          dpkg -l 'ascon-kompas*' | tee installed.txt
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends             ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+          mkdir -p converter-probe
+          dpkg -l 'ascon-kompas*' | tee converter-probe/installed.txt
 
-      - name: Launch KOMPAS Invisible and build all native documents
+      - name: Inventory standalone conversion surface
         shell: bash
         run: |
           set -euxo pipefail
-          rm -rf native-out
-          mkdir -p native-out
-          BIN=/opt/ascon/kompas3d-v25/Bin
-          export PYTHONPATH="$BIN"
-          ln -sf "$BIN/ksinvisible" /tmp/kKompas
-          xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac" /tmp/kKompas -automation >kompas.out 2>kompas.err &
-          WRAPPER_PID=$!
-          KP=""
-          for i in $(seq 1 60); do
-            sleep 1
-            KP=$(pgrep -x kKompas | head -1 || true)
-            [ -n "$KP" ] && break
-          done
-          [ -n "$KP" ] || { cat kompas.err; exit 2; }
-          for i in $(seq 1 60); do
-            sleep 1
-            ss -ltnp > sockets.txt || true
-            grep -q kKompas sockets.txt && break
-          done
-          grep -q kKompas sockets.txt || { cat kompas.err; exit 3; }
-          python3 - <<'PY' | tee primer.log
-          import pathlib, ksapi
-          from constants import constants as c
-          app=ksapi.GetKompas()
-          print("PRIMER_APP",app.GetApplicationName(True),app.GetBuildNumber())
-          docs=app.GetDocuments()
-          doc=docs.Add(c.ksDocumentFragment,True)
-          print("PRIMER_DOC",doc)
-          if doc is None:
-              raise SystemExit("primer fragment creation failed")
-          d2=ksapi.IKompasDocument2D(doc)
-          view=d2.GetViewsAndLayersManager().GetViews().GetActiveView()
-          dc=ksapi.IDrawingContainer(view)
-          seg=dc.GetLineSegments().Add()
-          seg.SetX1(0.0);seg.SetY1(0.0);seg.SetX2(10.0);seg.SetY2(0.0);seg.SetStyle(c.ksCSNormal)
-          if not seg.Update(): raise SystemExit("primer line failed")
-          p=pathlib.Path("native-out/primer.frw").resolve()
-          if not doc.SaveAs(str(p)): raise SystemExit("primer save failed")
-          print("PRIMER_PASS",p.stat().st_size,p.read_bytes()[:4])
-          PY
-          python3 native7075975/build_native.py | tee native-builder.log
-          kill "$WRAPPER_PID" 2>/dev/null || true
-          find native-out -maxdepth 1 -type f -printf '%f %s\n' | sort | tee native-files.txt
-          test -s native-out/native_manifest.json
-          grep -q 'NATIVE_BUILD=PASS' native-builder.log
+          ROOT=/opt/ascon/kompas3d-v25
+          BIN=$ROOT/Bin
+          SDK=$ROOT/SDK
+          {
+            echo '=== executable files ==='
+            find "$ROOT" -type f -perm -111 -printf '%p
+' | sort
+            echo '=== converter-looking files ==='
+            find "$ROOT" -type f | grep -Ei '/[^/]*(convert|converter|step|stp|iges|sat|x_t|parasolid|dxf|dwg|pdf|exchange|import|export|m3d|a3d|cdw|frw)[^/]*$' | sort || true
+            echo '=== Python API converter symbols ==='
+            grep -nEi 'GetConverter|ConvertFromAdditionFormat|AdditionFormat|Converter|SaveAs|M3D|A3D|CDW|FRW|STEP' "$BIN/ksapi.py" "$BIN/constants.py" "$BIN/constants3d.py" 2>/dev/null | head -3000 || true
+            echo '=== SDK converter references ==='
+            grep -RniE 'GetConverter(ByPath)?|ConvertFromAdditionFormat|AdditionFormat|Converter|\.m3d|\.a3d|\.cdw|\.frw|STEP|STP' "$SDK" 2>/dev/null | head -5000 || true
+          } | tee converter-probe/inventory.txt
 
-      - name: Upload native deliverables
+          find "$ROOT" -type f | grep -Ei '(convert|converter|step|stp|iges|sat|x_t|parasolid|dxf|dwg|exchange)'             | sort | head -300 > converter-probe/candidates.txt || true
+
+          while IFS= read -r f; do
+            [ -f "$f" ] || continue
+            echo "===== $f ====="
+            file "$f" || true
+            if file "$f" | grep -q 'ELF'; then
+              nm -D --defined-only "$f" 2>/dev/null | grep -Ei 'convert|import|export|open|save|step|m3d|cdw' | head -300 || true
+              strings -a "$f" 2>/dev/null | grep -Ei '\.(m3d|a3d|cdw|frw|stp|step)|Convert|Converter|Import|Export|SaveAs' | head -300 || true
+            fi
+          done < converter-probe/candidates.txt > converter-probe/candidate-symbols.txt
+
+      - name: Inspect converter API without opening an editor document
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export PYTHONPATH=/opt/ascon/kompas3d-v25/Bin
+          python3 - <<'PY' | tee converter-probe/python-api.txt
+          import inspect, ksapi
+          from constants import constants as c
+          print("ksapi", ksapi.__file__)
+          for clsname in ["IApplication","IConverter","IKompasDocument3D1","IAdditionConvertParameters"]:
+              cls=getattr(ksapi,clsname,None)
+              print("\nCLASS",clsname,cls)
+              if cls:
+                  for n in dir(cls):
+                      if any(k in n.lower() for k in ("convert","format","save","open","addition")):
+                          o=getattr(cls,n)
+                          try: sig=inspect.signature(o)
+                          except Exception as exc: sig=f"<{exc}>"
+                          print(n,sig)
+          print("\nCONSTANTS")
+          for n in dir(c):
+              if any(k in n.lower() for k in ("converter","format","step","m3d","a3d","cdw","frw")):
+                  try: print(n,getattr(c,n))
+                  except Exception: pass
+          PY
+
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: 7075975-KOMPAS-native
-          path: |
-            native-out/**
-            native-builder.log
-            native-files.txt
-            installed.txt
-            kompas.out
-            kompas.err
-            sockets.txt
-          if-no-files-found: ignore
+          name: 7075975-standalone-converter-probe
+          path: converter-probe/
+          if-no-files-found: error
