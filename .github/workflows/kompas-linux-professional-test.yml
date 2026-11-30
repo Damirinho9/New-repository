@@ -103,7 +103,7 @@ jobs:
           command_candidates=[]
           if hasattr(conv,"GetFilter"):
               try:
-                  got=conv.GetFilter(c.ksDocumentPart,False)
+                  got=conv.GetFilter(c.ksDocumentPart,False,0)
                   print("GETFILTER_RETURN",repr(got))
                   if isinstance(got,(tuple,list)):
                       for x in got:
