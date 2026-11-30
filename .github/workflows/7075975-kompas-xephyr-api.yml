@@ -1,0 +1,117 @@
+name: 7075975 KOMPAS Xephyr API FRW
+
+on:
+  push:
+    branches:
+      - kompas-7075975-native
+    paths:
+      - ".github/workflows/7075975-kompas-xephyr-api.yml"
+      - "native7075975/xorg_api_frw.py"
+  workflow_dispatch:
+
+jobs:
+  native-frw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install KOMPAS v25 and nested X11
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y wget ca-certificates gnupg desktop-file-utils \
+            xvfb xserver-xephyr openbox xdotool imagemagick xclip \
+            x11-utils x11-xserver-utils net-tools iproute2 unzip \
+            libgl1-mesa-dri libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxkbcommon-x11-0
+          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
+          sudo bash /tmp/ascon.sh || true
+          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
+          sudo apt-get update || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+          mkdir -p xorg_api/out xorg_api/evidence
+
+      - name: Launch KOMPAS in Xephyr without proxies and attach API
+        shell: bash
+        env:
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          ALL_PROXY: ""
+        run: |
+          set -euxo pipefail
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy
+          Xvfb :99 -screen 0 1920x1080x24 -ac >xorg_api/evidence/xvfb.log 2>&1 &
+          sleep 2
+          DISPLAY=:99 Xephyr :5 -screen 1600x1000 -ac >xorg_api/evidence/xephyr.log 2>&1 &
+          sleep 2
+          export DISPLAY=:5
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export QT_OPENGL=software
+          openbox >xorg_api/evidence/openbox.log 2>&1 &
+          sleep 2
+          kompas-v25 -automation >xorg_api/evidence/kompas.out 2>xorg_api/evidence/kompas.err &
+          echo $! >xorg_api/evidence/kompas.pid
+
+          MAIN=""
+          for i in $(seq 1 90); do
+            sleep 1
+            MAIN=$(xdotool search --onlyvisible --name '^КОМПАС-3D v25$' 2>/dev/null | tail -1 || true)
+            [ -n "$MAIN" ] && break
+          done
+          test -n "$MAIN"
+          echo "MAIN=$MAIN" | tee xorg_api/evidence/main.txt
+
+          EULA=""
+          for i in $(seq 1 60); do
+            EULA=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
+            [ -n "$EULA" ] && break
+            sleep 1
+          done
+          if [ -n "$EULA" ]; then
+            for k in $(seq 1 10); do
+              CUR=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
+              [ -z "$CUR" ] && break
+              xdotool windowactivate --sync "$CUR" || true
+              xdotool windowfocus --sync "$CUR" || true
+              xdotool mousemove --window "$CUR" --sync 325 608
+              xdotool click 1
+              sleep 1
+            done
+          fi
+          EULA_AFTER=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
+          echo "EULA_AFTER=$EULA_AFTER" | tee xorg_api/evidence/eula-after.txt
+          import -display :5 -window root xorg_api/evidence/01_after_eula.png || true
+
+          for i in $(seq 1 75); do
+            ss -ltnp >xorg_api/evidence/sockets.txt || true
+            grep -qE 'kKompas|kompas' xorg_api/evidence/sockets.txt && break || true
+            LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+            if [ -n "$LIC" ]; then
+              echo "LICENSE=$LIC" | tee -a xorg_api/evidence/license.txt
+              xdotool windowfocus --sync "$LIC" || true
+              xdotool key Escape || true
+            fi
+            sleep 1
+          done
+          ss -ltnp | tee xorg_api/evidence/all-sockets.txt
+          ps -eo pid,comm,args | grep -Ei 'kompas|kKompas' | tee xorg_api/evidence/processes.txt || true
+          import -display :5 -window root xorg_api/evidence/02_before_api.png || true
+
+          export PYTHONPATH=/opt/ascon/kompas3d-v25/Bin
+          timeout 120 python3 native7075975/xorg_api_frw.py | tee xorg_api/evidence/api.log
+
+          test -s xorg_api/out/01_Кинематический_механизм.frw
+          grep -q '^RESULT=PASS_NATIVE_FRW$' xorg_api/evidence/api.log
+          file xorg_api/out/01_Кинематический_механизм.frw | tee xorg_api/evidence/file-type.txt
+          sha256sum xorg_api/out/01_Кинематический_механизм.frw | tee xorg_api/evidence/sha256.txt
+          unzip -t xorg_api/out/01_Кинематический_механизм.frw | tee xorg_api/evidence/unzip.txt
+          import -display :5 -window root xorg_api/evidence/03_final.png || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7075975-xephyr-native-frw
+          path: xorg_api/
+          if-no-files-found: error
