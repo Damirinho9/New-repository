@@ -7,9 +7,9 @@ on:
       - 'kompas-linux-trigger.txt'
 
 jobs:
-  probe:
+  direct-step-to-m3d:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
 
@@ -18,74 +18,175 @@ jobs:
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y wget ca-certificates gnupg binutils file unzip desktop-file-utils
+          sudo apt-get install -y wget ca-certificates gnupg desktop-file-utils xvfb net-tools iproute2 libxcb-res0 libxcb-dri2-0 libxcb-xkb1 unzip
           wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
           sudo bash /tmp/ascon.sh || true
           echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends             ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
-          mkdir -p converter-probe
-          dpkg -l 'ascon-kompas*' | tee converter-probe/installed.txt
+          mkdir -p input direct-out
+          dpkg -l 'ascon-kompas*' | tee direct-out/installed.txt
 
-      - name: Inventory standalone conversion surface
+      - name: Decode real order STEP
         shell: bash
         run: |
           set -euxo pipefail
-          ROOT=/opt/ascon/kompas3d-v25
-          BIN=$ROOT/Bin
-          SDK=$ROOT/SDK
-          {
-            echo '=== executable files ==='
-            find "$ROOT" -type f -perm -111 -print | sort
-            echo '=== converter-looking files ==='
-            find "$ROOT" -type f | grep -Ei '/[^/]*(convert|converter|step|stp|iges|sat|x_t|parasolid|dxf|dwg|pdf|exchange|import|export|m3d|a3d|cdw|frw)[^/]*$' | sort || true
-            echo '=== Python API converter symbols ==='
-            grep -nEi 'GetConverter|ConvertFromAdditionFormat|AdditionFormat|Converter|SaveAs|M3D|A3D|CDW|FRW|STEP' "$BIN/ksapi.py" "$BIN/constants.py" "$BIN/constants3d.py" 2>/dev/null | head -3000 || true
-            echo '=== SDK converter references ==='
-            grep -RniE 'GetConverter(ByPath)?|ConvertFromAdditionFormat|AdditionFormat|Converter|\.m3d|\.a3d|\.cdw|\.frw|STEP|STP' "$SDK" 2>/dev/null | head -5000 || true
-          } | tee converter-probe/inventory.txt
+          cat native7075975/workpiece.step.b64.* | tr -d '\r\n' | base64 -d > input/workpiece.step
+          test -s input/workpiece.step
+          head -2 input/workpiece.step
+          sha256sum input/workpiece.step | tee direct-out/input-sha256.txt
 
-          find "$ROOT" -type f | grep -Ei '(convert|converter|step|stp|iges|sat|x_t|parasolid|dxf|dwg|exchange)'             | sort | head -300 > converter-probe/candidates.txt || true
-
-          while IFS= read -r f; do
-            [ -f "$f" ] || continue
-            echo "===== $f ====="
-            file "$f" || true
-            if file "$f" | grep -q 'ELF'; then
-              nm -D --defined-only "$f" 2>/dev/null | grep -Ei 'convert|import|export|open|save|step|m3d|cdw' | head -300 || true
-              strings -a "$f" 2>/dev/null | grep -Ei '\.(m3d|a3d|cdw|frw|stp|step)|Convert|Converter|Import|Export|SaveAs' | head -300 || true
-            fi
-          done < converter-probe/candidates.txt > converter-probe/candidate-symbols.txt
-
-      - name: Inspect converter API without opening an editor document
+      - name: Start KOMPAS service and use converter only
         shell: bash
         run: |
           set -euxo pipefail
-          export PYTHONPATH=/opt/ascon/kompas3d-v25/Bin
-          python3 - <<'PY' | tee converter-probe/python-api.txt
-          import inspect, ksapi
+          BIN=/opt/ascon/kompas3d-v25/Bin
+          export PYTHONPATH="$BIN"
+          ln -sf "$BIN/ksinvisible" /tmp/kKompas
+          xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac" /tmp/kKompas -automation >direct-out/kompas.out 2>direct-out/kompas.err &
+          WRAPPER_PID=$!
+
+          KP=""
+          for i in $(seq 1 60); do
+            sleep 1
+            KP=$(pgrep -x kKompas | head -1 || true)
+            [ -n "$KP" ] && break
+          done
+          [ -n "$KP" ] || { cat direct-out/kompas.err; exit 2; }
+
+          for i in $(seq 1 60); do
+            sleep 1
+            ss -ltnp > direct-out/sockets.txt || true
+            grep -q kKompas direct-out/sockets.txt && break
+          done
+          grep -q kKompas direct-out/sockets.txt || { cat direct-out/kompas.err; exit 3; }
+
+          python3 - <<'PY' | tee direct-out/direct-converter.log
+          from pathlib import Path
+          import inspect, zipfile, hashlib, traceback
+          import ksapi
           from constants import constants as c
-          print("ksapi", ksapi.__file__)
-          for clsname in ["IApplication","IConverter","IKompasDocument3D1","IAdditionConvertParameters"]:
-              cls=getattr(ksapi,clsname,None)
-              print("\nCLASS",clsname,cls)
-              if cls:
-                  for n in dir(cls):
-                      if any(k in n.lower() for k in ("convert","format","save","open","addition")):
-                          o=getattr(cls,n)
-                          try: sig=inspect.signature(o)
-                          except Exception as exc: sig=f"<{exc}>"
-                          print(n,sig)
-          print("\nCONSTANTS")
-          for n in dir(c):
-              if any(k in n.lower() for k in ("converter","format","step","m3d","a3d","cdw","frw")):
-                  try: print(n,getattr(c,n))
-                  except Exception: pass
+
+          src=Path("input/workpiece.step").resolve()
+          outdir=Path("direct-out").resolve()
+
+          print("KSAPI_FILE",ksapi.__file__)
+          print("ICONVERTER_SOURCE_BEGIN")
+          try:
+              print(inspect.getsource(ksapi.IConverter))
+          except Exception as e:
+              print("SOURCE_ERROR",type(e).__name__,str(e))
+          print("ICONVERTER_SOURCE_END")
+
+          app=ksapi.GetKompas()
+          print("APP",app)
+          if app is None:
+              raise SystemExit("GetKompas=None")
+          print("APP_NAME",app.GetApplicationName(True),"BUILD",app.GetBuildNumber())
+
+          conv=app.GetConverter(c.ksConverterFromSTEP)
+          print("CONVERTER_FROM_STEP",conv)
+          if conv is None:
+              raise SystemExit("GetConverter(ksConverterFromSTEP)=None")
+          names=[n for n in dir(conv) if not n.startswith("__")]
+          print("CONVERTER_METHODS",names)
+
+          module_names=[n for n in dir(ksapi) if "Converter" in n or "Filter" in n]
+          print("MODULE_CONVERTER_NAMES",module_names)
+          for holder_name in ("ksapi","_ksapi"):
+              holder=getattr(ksapi,holder_name,None)
+              print("LOWLEVEL_HOLDER",holder_name,holder)
+              if holder is not None:
+                  print("LOWLEVEL_NAMES",[n for n in dir(holder) if "IConverter" in n or "GetFilter" in n][:100])
+
+          # Official docs: import target docType=4 (ksDocumentPart), saveAs=False.
+          command_candidates=[]
+          if hasattr(conv,"GetFilter"):
+              try:
+                  got=conv.GetFilter(c.ksDocumentPart,False)
+                  print("GETFILTER_RETURN",repr(got))
+                  if isinstance(got,(tuple,list)):
+                      for x in got:
+                          if isinstance(x,int): command_candidates.append(x)
+                  elif isinstance(got,int):
+                      command_candidates.append(got)
+              except Exception as e:
+                  print("GETFILTER_ERROR",type(e).__name__,str(e))
+
+          # Generated Python KsAPI may omit GetFilter because of the output reference.
+          # Probe only documented/small command IDs; a failed call is accepted as a failed attempt.
+          for x in (1,4,-3,0):
+              if x not in command_candidates: command_candidates.append(x)
+          print("COMMAND_CANDIDATES",command_candidates)
+
+          successes=[]
+          for cmd in command_candidates:
+              out=outdir/f"workpiece_cmd_{str(cmd).replace('-','m')}.m3d"
+              if out.exists(): out.unlink()
+              try:
+                  ret=conv.Convert(str(src),str(out),int(cmd),False)
+                  print("CONVERT",cmd,"RET",ret,"EXISTS",out.exists(),"SIZE",out.stat().st_size if out.exists() else 0)
+              except Exception as e:
+                  print("CONVERT_ERROR",cmd,type(e).__name__,str(e))
+                  continue
+              if not out.exists() or out.stat().st_size == 0:
+                  continue
+              data=out.read_bytes()
+              sig=data[:8]
+              print("FILE",out.name,"HEAD",sig,"SHA256",hashlib.sha256(data).hexdigest())
+              if data[:2]==b"PK":
+                  try:
+                      with zipfile.ZipFile(out) as z:
+                          names=z.namelist()
+                          print("ZIP_ENTRIES",out.name,names[:80])
+                          for candidate in ("FileInfo","fileinfo","FileInfo.xml"):
+                              if candidate in names:
+                                  b=z.read(candidate)
+                                  print("FILEINFO",out.name,b[:1500])
+                  except Exception as e:
+                      print("ZIP_ERROR",type(e).__name__,str(e))
+              successes.append(out)
+
+          docs=app.GetDocuments()
+          valid=[]
+          for out in successes:
+              try:
+                  doc=docs.Open(str(out),True,True)
+                  print("REOPEN",out.name,doc)
+                  if doc is None:
+                      continue
+                  print("REOPEN_TYPE",out.name,doc.GetDocumentType(),doc.GetFullPath())
+                  if doc.GetDocumentType() in (c.ksDocumentPart,c.ksDocumentAssembly):
+                      d3=ksapi.IKompasDocument3D(doc)
+                      top=d3.GetTopPart() if d3 else None
+                      bodies=ksapi.IFeature(top).GetResultBodies() if top else []
+                      print("REOPEN_BODIES",out.name,len(bodies))
+                      for i,b in enumerate(bodies):
+                          print("BODY",i,"solid",b.IsSolid(),"gabarit",b.GetGabarit(0.,0.,0.,0.,0.,0.))
+                      if len(bodies)>0:
+                          valid.append(out)
+                  doc.Close(c.kdDoNotSaveChanges)
+              except Exception as e:
+                  print("REOPEN_ERROR",out.name,type(e).__name__,str(e))
+                  traceback.print_exc()
+
+          print("VALID_NATIVE_M3D",[p.name for p in valid])
+          if not valid:
+              raise SystemExit("DIRECT_STEP_TO_M3D=FAIL")
+          best=valid[0]
+          target=outdir/"02_Обрабатываемая_деталь.m3d"
+          target.write_bytes(best.read_bytes())
+          print("DIRECT_STEP_TO_M3D=PASS",target,target.stat().st_size)
           PY
 
-      - uses: actions/upload-artifact@v4
+          kill "$WRAPPER_PID" 2>/dev/null || true
+          test -s "direct-out/02_Обрабатываемая_деталь.m3d"
+          unzip -t "direct-out/02_Обрабатываемая_деталь.m3d" | tee direct-out/unzip-test.txt
+
+      - name: Upload direct native result
         if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: 7075975-standalone-converter-probe
-          path: converter-probe/
+          name: 7075975-direct-step-to-m3d
+          path: direct-out/
           if-no-files-found: error
