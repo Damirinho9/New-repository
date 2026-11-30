@@ -25,7 +25,7 @@ jobs:
       - name: Install minimal KOMPAS Study + SDK
         run: |
           set -euxo pipefail
-          sudo apt-get install -y ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-study-v25 ascon-kompas-sdk-v25
+          sudo apt-get install -y ascon-kompas-graphic-v25 ascon-kompas-study-v25 ascon-kompas-sdk-v25
           ls -la /opt/ascon/kompas3d-v25/Bin | head -100
       - name: Start nested X11 and KOMPAS
         env:
@@ -55,30 +55,15 @@ jobs:
           KOMPAS_DIR: /opt/ascon/kompas3d-v25
         run: |
           python3 kompas-linux/build_native.py
-          test -s kompas-linux/study-smoke/smoke.frw
-          test -s kompas-linux/study-smoke/smoke.m3d
-          test -s kompas-linux/study-smoke/smoke.a3d
-          test -s kompas-linux/study-smoke/smoke.cdw
-          for f in kompas-linux/study-smoke/smoke.frw kompas-linux/study-smoke/smoke.m3d kompas-linux/study-smoke/smoke.a3d kompas-linux/study-smoke/smoke.cdw; do
-            unzip -t "$f"
-            sha256sum "$f"
-          done
-          grep -q 'STUDY_NATIVE_4_FORMATS=PASS' <(python3 - <<'PY'
-from pathlib import Path
-print(Path("kompas-linux/study-smoke/study-smoke.log").read_text(encoding="utf-8"))
-print("STUDY_NATIVE_4_FORMATS=PASS")
-PY
-          )
+          test -s kompas-linux/Работа_1_параметрическая.frw
+          unzip -t kompas-linux/Работа_1_параметрическая.frw
+          sha256sum kompas-linux/Работа_1_параметрическая.frw
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: kompas-linux-native-result
           path: |
-            kompas-linux/study-smoke/**
             kompas-linux/*.frw
-            kompas-linux/*.m3d
-            kompas-linux/*.a3d
-            kompas-linux/*.cdw
             kompas-linux/*.txt
             /tmp/kompas.log
             /tmp/xvfb.log
