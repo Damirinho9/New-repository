@@ -37,8 +37,7 @@ jobs:
           SDK=$ROOT/SDK
           {
             echo '=== executable files ==='
-            find "$ROOT" -type f -perm -111 -printf '%p
-' | sort
+            find "$ROOT" -type f -perm -111 -print | sort
             echo '=== converter-looking files ==='
             find "$ROOT" -type f | grep -Ei '/[^/]*(convert|converter|step|stp|iges|sat|x_t|parasolid|dxf|dwg|pdf|exchange|import|export|m3d|a3d|cdw|frw)[^/]*$' | sort || true
             echo '=== Python API converter symbols ==='
