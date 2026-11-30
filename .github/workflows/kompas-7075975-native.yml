@@ -19,7 +19,7 @@ jobs:
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y wget ca-certificates gnupg binutils file unzip desktop-file-utils xvfb procps iproute2
+          sudo apt-get install -y wget ca-certificates gnupg binutils file unzip desktop-file-utils xvfb procps iproute2 libxcb-res0 libxcb-dri2-0 libxcb-xkb1
           wget -qO /tmp/ascon-personal.sh https://repo.ascon.ru/personal/scripts/ascon-personal-deb.sh
           cat /tmp/ascon-personal.sh
           wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
