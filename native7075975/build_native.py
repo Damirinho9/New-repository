@@ -11,7 +11,9 @@ ROOT.mkdir(parents=True,exist_ok=True)
 LOG=[]
 
 def req(v,msg):
-    if not v: raise RuntimeError(msg)
+    # KsAPI interface proxies may be false-y although the pointer is valid.
+    if v is None or (isinstance(v,bool) and not v):
+        raise RuntimeError(msg)
     return v
 
 def log(*a):
