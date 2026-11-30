@@ -86,10 +86,22 @@ jobs:
 
           conv=app.GetConverter(c.ksConverterFromSTEP)
           print("CONVERTER_FROM_STEP",conv)
+          path_conv=app.GetConverterByPath("/opt/ascon/kompas3d-v25/Bin/libk3DConverters.so")
+          print("CONVERTER_BY_PATH",path_conv)
+          if conv is None and path_conv is None:
+              raise SystemExit("No STEP converter interfaces")
           if conv is None:
-              raise SystemExit("GetConverter(ksConverterFromSTEP)=None")
+              conv=path_conv
           names=[n for n in dir(conv) if not n.startswith("__")]
           print("CONVERTER_METHODS",names)
+          for label,cv in (("builtin",conv),("path",path_conv)):
+              if cv is None: continue
+              for dt in (c.ksDocumentPart,c.ksDocumentAssembly):
+                  try:
+                      ff,cc=cv.GetFilter(dt,False,0)
+                      print("FILTER",label,"DOCTYPE",dt,"FILTER",repr(ff),"COMMAND",cc)
+                  except Exception as e:
+                      print("FILTER_ERROR",label,dt,type(e).__name__,str(e))
 
           module_names=[n for n in dir(ksapi) if "Converter" in n or "Filter" in n]
           print("MODULE_CONVERTER_NAMES",module_names)
@@ -100,34 +112,35 @@ jobs:
                   print("LOWLEVEL_NAMES",[n for n in dir(holder) if "IConverter" in n or "GetFilter" in n][:100])
 
           # Official docs: import target docType=4 (ksDocumentPart), saveAs=False.
-          command_candidates=[]
-          if hasattr(conv,"GetFilter"):
+          attempts=[]
+          for label,cv in (("builtin",conv),("path",path_conv)):
+              if cv is None: continue
               try:
-                  got=conv.GetFilter(c.ksDocumentPart,False,0)
-                  print("GETFILTER_RETURN",repr(got))
-                  if isinstance(got,(tuple,list)):
-                      for x in got:
-                          if isinstance(x,int): command_candidates.append(x)
-                  elif isinstance(got,int):
-                      command_candidates.append(got)
+                  ff,cc=cv.GetFilter(c.ksDocumentPart,False,0)
+                  print("GETFILTER_RETURN",label,repr(ff),cc)
+                  if cc:
+                      attempts.append((label,cv,cc))
               except Exception as e:
-                  print("GETFILTER_ERROR",type(e).__name__,str(e))
-
-          # Generated Python KsAPI may omit GetFilter because of the output reference.
-          # Probe only documented/small command IDs; a failed call is accepted as a failed attempt.
-          for x in (1,4,-3,0):
-              if x not in command_candidates: command_candidates.append(x)
-          print("COMMAND_CANDIDATES",command_candidates)
+                  print("GETFILTER_ERROR",label,type(e).__name__,str(e))
+          # Also retain a narrowly bounded diagnostic set for the path converter.
+          if path_conv is not None:
+              for cmd in (1,2,3,4,-3):
+                  attempts.append(("path_diag",path_conv,cmd))
+          print("ATTEMPTS",[(a,c) for a,_,c in attempts])
 
           successes=[]
-          for cmd in command_candidates:
-              out=outdir/f"workpiece_cmd_{str(cmd).replace('-','m')}.m3d"
+          seen=set()
+          for label,cv,cmd in attempts:
+              key=(label,cmd)
+              if key in seen: continue
+              seen.add(key)
+              out=outdir/f"workpiece_{label}_cmd_{str(cmd).replace('-','m')}.m3d"
               if out.exists(): out.unlink()
               try:
-                  ret=conv.Convert(str(src),str(out),int(cmd),False)
-                  print("CONVERT",cmd,"RET",ret,"EXISTS",out.exists(),"SIZE",out.stat().st_size if out.exists() else 0)
+                  ret=cv.Convert(str(src),str(out),int(cmd),False)
+                  print("CONVERT",label,cmd,"RET",ret,"EXISTS",out.exists(),"SIZE",out.stat().st_size if out.exists() else 0)
               except Exception as e:
-                  print("CONVERT_ERROR",cmd,type(e).__name__,str(e))
+                  print("CONVERT_ERROR",label,cmd,type(e).__name__,str(e))
                   continue
               if not out.exists() or out.stat().st_size == 0:
                   continue
