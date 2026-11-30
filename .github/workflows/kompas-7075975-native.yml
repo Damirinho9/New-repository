@@ -57,7 +57,7 @@ jobs:
           DISPLAY=:5 openbox >converter-probe/openbox.log 2>&1 &
           OPENBOX_PID=$!
           sleep 2
-          DISPLAY=:5 nohup kompas-study-v25 >converter-probe/study.out 2>converter-probe/study.err &
+          DISPLAY=:5 nohup kompas-study-v25 -automation >converter-probe/study.out 2>converter-probe/study.err &
           STUDY_PID=$!
           sleep 15
           ss -ltnp | tee converter-probe/sockets.txt || true
