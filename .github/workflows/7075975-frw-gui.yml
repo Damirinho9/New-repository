@@ -120,7 +120,7 @@ jobs:
             xdotool mousemove --window "$EULA" 250 300
             xdotool click 1
             xdotool key ctrl+End || true
-            for k in $(seq 1 10); do xdotool key Page_Down || true; done
+            for k in $(seq 1 120); do xdotool key Page_Down || true; done
             sleep 2
             import -display :99 -window root evidence/00_eula_scrolled.png || true
 
