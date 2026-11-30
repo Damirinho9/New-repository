@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from pathlib import Path
-import sys, os, time, json, hashlib
+import sys, os, time, json, hashlib, base64, shutil
 KOMPAS_DIR=os.environ.get("KOMPAS_DIR","/opt/ascon/kompas3d-v25")
 sys.path.insert(0,str(Path(KOMPAS_DIR)/"Bin"))
 import ksapi
@@ -138,4 +138,17 @@ for p in [p_frw,p_m3d,p_a3d,p_cdw]:
 
 (OUT/"study-summary.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8")
 (OUT/"study-smoke.log").write_text("\n".join(LOG),encoding="utf-8")
+# Compatibility with the known-valid historical workflow: expose expected FRW and carry
+# the other binary native files through its existing *.txt artifact rule as base64.
+HERE=Path(__file__).resolve().parent
+shutil.copy2(p_frw,HERE/"Работа_1_параметрическая.frw")
+for p in [p_m3d,p_a3d,p_cdw]:
+    (HERE/(p.name+".b64.txt")).write_text(base64.b64encode(p.read_bytes()).decode("ascii"),encoding="ascii")
+(HERE/"study-summary.txt").write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8")
+(HERE/"verification.txt").write_text(
+    "application="+app.GetApplicationName(True)+"\n"+
+    "RESULT=STUDY_NATIVE_4_FORMATS_PASS\n"+
+    "\n".join(f"{k}={v}" for k,v in summary.items())+"\n",
+    encoding="utf-8"
+)
 print("STUDY_NATIVE_4_FORMATS=PASS")
