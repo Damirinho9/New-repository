@@ -1,0 +1,142 @@
+name: 7075975 Run A4 - full GUI as kKompas API attach
+
+on:
+  push:
+    branches:
+      - kompas-7075975-native
+    paths:
+      - ".github/workflows/7075975-gui-kkompas-frw.yml"
+      - "native7075975/gui_attach_frw.py"
+  workflow_dispatch:
+
+jobs:
+  native-frw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install full KOMPAS v25 GUI and SDK
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y wget ca-certificates gnupg desktop-file-utils \
+            xvfb openbox xdotool imagemagick x11-utils x11-xserver-utils xclip \
+            net-tools iproute2 mesa-utils libgl1-mesa-dri \
+            libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxkbcommon-x11-0 unzip
+          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
+          sudo bash /tmp/ascon.sh || true
+          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' \
+            | sudo tee /etc/apt/sources.list.d/ascon.list
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+          mkdir -p gui_api/out gui_api/evidence
+
+      - name: Launch full GUI under the API-visible kKompas process name
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export DISPLAY=:99
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export QT_OPENGL=software
+          export PYTHONPATH=/opt/ascon/kompas3d-v25/Bin
+
+          Xvfb :99 -screen 0 1920x1080x24 -ac +extension GLX +render -noreset >gui_api/evidence/xvfb.log 2>&1 &
+          sleep 2
+          openbox >gui_api/evidence/openbox.log 2>&1 &
+          sleep 2
+
+          GUI=$(command -v kompas-v25)
+          ln -sf "$GUI" /tmp/kKompas
+          /tmp/kKompas -automation >gui_api/evidence/kompas.out 2>gui_api/evidence/kompas.err &
+          KP=$!
+          echo "$KP" >gui_api/evidence/kompas.pid
+          sleep 1
+          echo kKompas >"/proc/$KP/comm" || true
+          ps -eo pid,comm,args | grep -Ei 'kKompas|kompas-v25' | tee gui_api/evidence/processes.txt || true
+
+          MAIN=""
+          for i in $(seq 1 90); do
+            sleep 1
+            MAIN=$(xdotool search --onlyvisible --name '^КОМПАС-3D v25$' 2>/dev/null | tail -1 || true)
+            [ -n "$MAIN" ] && break
+          done
+          test -n "$MAIN"
+
+          EULA=""
+          for i in $(seq 1 60); do
+            EULA=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
+            [ -n "$EULA" ] && break
+            sleep 1
+          done
+          if [ -n "$EULA" ]; then
+            xdotool windowfocus "$EULA" || true
+            xdotool mousemove --window "$EULA" 250 300
+            xdotool click 1
+            xdotool key ctrl+End || true
+            for k in $(seq 1 120); do xdotool key Page_Down || true; done
+            sleep 1
+            eval "$(xdotool getwindowgeometry --shell "$EULA")"
+            ACCEPT_X=$((X + WIDTH * 65 / 100))
+            ACCEPT_Y=$((Y + HEIGHT - 42))
+            echo "ACCEPT=$ACCEPT_X,$ACCEPT_Y" | tee gui_api/evidence/eula-geometry.txt
+            xdotool windowfocus "$EULA" || true
+            xdotool mousemove "$ACCEPT_X" "$ACCEPT_Y"
+            xdotool click 1
+            sleep 4
+          fi
+          EULA_AFTER=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
+          echo "EULA_AFTER=$EULA_AFTER" | tee gui_api/evidence/eula-after.txt
+          test -z "$EULA_AFTER"
+
+          xdotool windowactivate "$MAIN" || true
+          xdotool windowfocus "$MAIN" || true
+          xdotool key F5 || true
+          sleep 3
+          import -display :99 -window root gui_api/evidence/01_home.png
+
+          # Direct Fragment tile. Drawing was proven at x=920; Fragment is the next tile.
+          OPENED=""
+          for attempt in $(seq 1 12); do
+            xdotool windowactivate "$MAIN" || true
+            xdotool windowfocus "$MAIN" || true
+            xdotool mousemove --window "$MAIN" 1015 203
+            xdotool click --repeat 2 --delay 180 1
+            sleep 3
+
+            LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+            echo "ATTEMPT=$attempt LICENSE=$LIC" | tee -a gui_api/evidence/fragment-attempts.txt
+            if [ -n "$LIC" ]; then
+              import -display :99 -window root gui_api/evidence/02_fragment_license.png || true
+              xdotool windowfocus "$LIC" || true
+              xdotool key Escape || true
+              sleep 3
+              OPENED="LICENSE_TRIGGERED"
+              break
+            fi
+          done
+          echo "OPENED=$OPENED" | tee gui_api/evidence/fragment-state.txt
+          import -display :99 -window root gui_api/evidence/03_after_fragment.png || true
+          xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee gui_api/evidence/windows.txt || true
+
+          ss -ltnp | tee gui_api/evidence/sockets.txt || true
+          ps -eo pid,comm,args | grep -Ei 'kKompas|kompas-v25' | tee -a gui_api/evidence/processes.txt || true
+
+          # Attach API to this exact full GUI process and populate the active Fragment.
+          timeout 150 python3 native7075975/gui_attach_frw.py | tee gui_api/evidence/api.log
+
+          test -s "gui_api/out/01_Кинематический_механизм.frw"
+          grep -q '^RESULT=PASS_NATIVE_FRW_GUI_API_ATTACH$' gui_api/evidence/api.log
+          file "gui_api/out/01_Кинематический_механизм.frw" | tee gui_api/evidence/file-type.txt
+          sha256sum "gui_api/out/01_Кинематический_механизм.frw" | tee gui_api/evidence/sha256.txt
+          unzip -t "gui_api/out/01_Кинематический_механизм.frw" | tee gui_api/evidence/unzip.txt
+          import -display :99 -window root gui_api/evidence/04_native_frw.png || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7075975-run-a4-gui-kkompas-native-frw
+          path: gui_api/
+          if-no-files-found: error

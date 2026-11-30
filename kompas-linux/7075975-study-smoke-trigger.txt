@@ -1,0 +1,1 @@
+study native 4-format smoke via known-valid workflow

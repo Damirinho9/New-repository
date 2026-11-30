@@ -1,0 +1,85 @@
+name: KOMPAS 7075975 standalone converter probe
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'native7075975/**'
+      - '.github/workflows/kompas-7075975-native.yml'
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install official KOMPAS Study + SDK
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y wget ca-certificates gnupg binutils file unzip desktop-file-utils xvfb xserver-xephyr openbox procps iproute2 libxcb-res0 libxcb-dri2-0 libxcb-xkb1
+          wget -qO /tmp/ascon-personal.sh https://repo.ascon.ru/personal/scripts/ascon-personal-deb.sh
+          cat /tmp/ascon-personal.sh
+          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
+          sudo bash /tmp/ascon.sh || true
+          sudo rm -f /etc/apt/sources.list.d/ascon-stable.list /etc/apt/sources.list.d/ascon.list
+          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable-manual.list
+          for suite in 1.8_x86-64 jammy noble focal bionic stable; do
+            url="https://repo.ascon.ru/personal/deb/dists/$suite/Release"
+            code=$(curl -L -s -o /tmp/release-$suite -w '%{http_code}' "$url" || true)
+            echo "PERSONAL_SUITE $suite HTTP $code"
+            if [ "$code" = "200" ]; then
+              echo "deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/personal/deb $suite main" | sudo tee /etc/apt/sources.list.d/ascon-personal-manual.list
+              break
+            fi
+          done
+          sudo apt-get update
+          apt-cache policy ascon-kompas-study-v25 || true
+          apt-cache search ascon-kompas-study | tee /tmp/study-search.txt || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-study-v25 ascon-kompas-sdk-v25
+          mkdir -p converter-probe
+          cp /tmp/ascon-personal.sh converter-probe/ascon-personal.sh
+          cp /tmp/study-search.txt converter-probe/study-search.txt || true
+          dpkg -l 'ascon-kompas*' | tee converter-probe/installed.txt
+
+      - name: Run Study and create native documents
+        shell: bash
+        run: |
+          set -euxo pipefail
+          Xvfb :99 -screen 0 1600x1000x24 -ac >converter-probe/xvfb.log 2>&1 &
+          XVFB_PID=$!
+          sleep 2
+          DISPLAY=:99 Xephyr :5 -screen 1400x900 -ac >converter-probe/xephyr.log 2>&1 &
+          XEPHYR_PID=$!
+          sleep 2
+          DISPLAY=:5 openbox >converter-probe/openbox.log 2>&1 &
+          OPENBOX_PID=$!
+          sleep 2
+          DISPLAY=:5 nohup kompas-study-v25 -automation >converter-probe/study.out 2>converter-probe/study.err &
+          STUDY_PID=$!
+          sleep 15
+          ss -ltnp | tee converter-probe/sockets.txt || true
+          pgrep -a -f 'kompas|Kompas|Study|study' | tee converter-probe/processes.txt || true
+          DISPLAY=:5 xwininfo -root -tree > converter-probe/windows.txt 2>&1 || true
+          export KOMPAS_DIR=/opt/ascon/kompas3d-v25
+          export DISPLAY=:5
+          python3 kompas-linux/build_native.py | tee converter-probe/builder.txt
+          cp -a kompas-linux/study-smoke/. converter-probe/
+          kill "$STUDY_PID" "$OPENBOX_PID" "$XEPHYR_PID" "$XVFB_PID" 2>/dev/null || true
+          test -s converter-probe/smoke.frw
+          test -s converter-probe/smoke.m3d
+          test -s converter-probe/smoke.a3d
+          test -s converter-probe/smoke.cdw
+          unzip -t converter-probe/smoke.frw
+          unzip -t converter-probe/smoke.m3d
+          unzip -t converter-probe/smoke.a3d
+          unzip -t converter-probe/smoke.cdw
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7075975-study-native-smoke
+          path: converter-probe/
+          if-no-files-found: error
