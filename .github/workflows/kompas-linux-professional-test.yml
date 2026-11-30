@@ -7,114 +7,85 @@ on:
       - 'kompas-linux-trigger.txt'
 
 jobs:
-  kompas:
+  probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install KOMPAS professional + SDK
+      - name: Install official KOMPAS v25 + SDK
         shell: bash
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y wget ca-certificates gnupg xvfb openbox net-tools iproute2             libxcb-res0 libxcb-dri2-0 libxcb-xkb1
+          sudo apt-get install -y wget ca-certificates gnupg binutils file unzip
           wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
           sudo bash /tmp/ascon.sh || true
           echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends             ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
-          dpkg -l 'ascon-kompas*' | tee installed.txt
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends             ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+          mkdir -p converter-probe
+          dpkg -l 'ascon-kompas*' | tee converter-probe/installed.txt
 
-      - name: Launch Invisible as kKompas and create native FRW
+      - name: Inventory standalone conversion surface
         shell: bash
         run: |
           set -euxo pipefail
-          BIN=/opt/ascon/kompas3d-v25/Bin
-          export PYTHONPATH="$BIN"
-          ln -sf "$BIN/ksinvisible" /tmp/kKompas
+          ROOT=/opt/ascon/kompas3d-v25
+          BIN=$ROOT/Bin
+          SDK=$ROOT/SDK
+          {
+            echo '=== executable files ==='
+            find "$ROOT" -type f -perm -111 -print | sort
+            echo '=== converter-looking files ==='
+            find "$ROOT" -type f | grep -Ei '/[^/]*(convert|converter|step|stp|iges|sat|x_t|parasolid|dxf|dwg|pdf|exchange|import|export|m3d|a3d|cdw|frw)[^/]*$' | sort || true
+            echo '=== Python API converter symbols ==='
+            grep -nEi 'GetConverter|ConvertFromAdditionFormat|AdditionFormat|Converter|SaveAs|M3D|A3D|CDW|FRW|STEP' "$BIN/ksapi.py" "$BIN/constants.py" "$BIN/constants3d.py" 2>/dev/null | head -3000 || true
+            echo '=== SDK converter references ==='
+            grep -RniE 'GetConverter(ByPath)?|ConvertFromAdditionFormat|AdditionFormat|Converter|\.m3d|\.a3d|\.cdw|\.frw|STEP|STP' "$SDK" 2>/dev/null | head -5000 || true
+          } | tee converter-probe/inventory.txt
 
-          xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac"             /tmp/kKompas -automation >kompas-live.out 2>kompas-live.err &
-          WRAPPER_PID=$!
+          find "$ROOT" -type f | grep -Ei '(convert|converter|step|stp|iges|sat|x_t|parasolid|dxf|dwg|exchange)'             | sort | head -300 > converter-probe/candidates.txt || true
 
-          KP=""
-          for i in $(seq 1 40); do
-            sleep 1
-            KP=$(pgrep -x kKompas | head -1 || true)
-            [ -n "$KP" ] && break
-          done
-          echo "KPID=$KP" | tee kompas-pid.txt
-          if [ -z "$KP" ]; then
-            ps aux | grep -E 'kKompas|ksinvisible' || true
-            cat kompas-live.err || true
-            exit 2
-          fi
-          ps -o pid,comm,args -p "$KP" | tee process-ps.txt
+          while IFS= read -r f; do
+            [ -f "$f" ] || continue
+            echo "===== $f ====="
+            file "$f" || true
+            if file "$f" | grep -q 'ELF'; then
+              nm -D --defined-only "$f" 2>/dev/null | grep -Ei 'convert|import|export|open|save|step|m3d|cdw' | head -300 || true
+              strings -a "$f" 2>/dev/null | grep -Ei '\.(m3d|a3d|cdw|frw|stp|step)|Convert|Converter|Import|Export|SaveAs' | head -300 || true
+            fi
+          done < converter-probe/candidates.txt > converter-probe/candidate-symbols.txt
 
-          for i in $(seq 1 50); do
-            sleep 1
-            ss -ltnp > kompas-sockets.txt || true
-            if grep -q "kKompas" kompas-sockets.txt; then break; fi
-          done
-          cat kompas-sockets.txt
-          if ! grep -q "kKompas" kompas-sockets.txt; then
-            cat kompas-live.err || true
-            exit 3
-          fi
-
-          python3 - <<'PY' | tee api-result.txt
-          import pathlib, hashlib
-          import ksapi
+      - name: Inspect converter API without opening an editor document
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export PYTHONPATH=/opt/ascon/kompas3d-v25/Bin
+          python3 - <<'PY' | tee converter-probe/python-api.txt
+          import inspect, ksapi
           from constants import constants as c
-
-          app = ksapi.GetKompas()
-          print("APP_OBJ=", app)
-          if app is None:
-              raise SystemExit("GetKompas returned None")
-          print("APP_NAME=", app.GetApplicationName(True))
-          print("BUILD=", app.GetBuildNumber())
-
-          doc=app.GetDocuments().Add(c.ksDocumentFragment, True)
-          if doc is None:
-              raise SystemExit("Could not create fragment")
-          d2=ksapi.IKompasDocument2D(doc)
-          view=d2.GetViewsAndLayersManager().GetViews().GetActiveView()
-          dc=ksapi.IDrawingContainer(view)
-
-          s=dc.GetLineSegments().Add()
-          s.SetX1(0.0); s.SetY1(0.0); s.SetX2(15.0); s.SetY2(0.0)
-          s.SetStyle(c.ksCSNormal)
-          if not s.Update():
-              raise SystemExit("Line Update failed")
-
-          out=str(pathlib.Path("smoke_native.frw").resolve())
-          ok=doc.SaveAs(out)
-          print("SAVE=",ok)
-          p=pathlib.Path(out)
-          print("EXISTS=",p.exists())
-          if not p.exists():
-              raise SystemExit("FRW was not created")
-          print("SIZE=",p.stat().st_size)
-          print("SHA256=",hashlib.sha256(p.read_bytes()).hexdigest())
-          print("HEAD=",p.read_bytes()[:4])
-          if p.read_bytes()[:2] != b"PK":
-              raise SystemExit("Not a native modern KOMPAS container")
+          print("ksapi", ksapi.__file__)
+          for clsname in ["IApplication","IConverter","IKompasDocument3D1","IAdditionConvertParameters"]:
+              cls=getattr(ksapi,clsname,None)
+              print("\nCLASS",clsname,cls)
+              if cls:
+                  for n in dir(cls):
+                      if any(k in n.lower() for k in ("convert","format","save","open","addition")):
+                          o=getattr(cls,n)
+                          try: sig=inspect.signature(o)
+                          except Exception as exc: sig=f"<{exc}>"
+                          print(n,sig)
+          print("\nCONSTANTS")
+          for n in dir(c):
+              if any(k in n.lower() for k in ("converter","format","step","m3d","a3d","cdw","frw")):
+                  try: print(n,getattr(c,n))
+                  except Exception: pass
           PY
 
-          kill "$WRAPPER_PID" 2>/dev/null || true
-
-      - name: Upload native smoke test
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: kompas-native-smoke
-          path: |
-            smoke_native.frw
-            installed.txt
-            kompas-live.out
-            kompas-live.err
-            kompas-sockets.txt
-            kompas-pid.txt
-            process-ps.txt
-            api-result.txt
-          if-no-files-found: ignore
+          name: 7075975-standalone-converter-probe
+          path: converter-probe/
+          if-no-files-found: error
