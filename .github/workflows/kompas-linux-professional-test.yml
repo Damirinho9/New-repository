@@ -7,96 +7,77 @@ on:
       - 'kompas-linux-trigger.txt'
 
 jobs:
-  inspect-native-containers:
+  c3d-webservice-probe:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install official KOMPAS native package
+      - name: Connect official ASCON repository
         shell: bash
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y wget ca-certificates gnupg desktop-file-utils unzip file binutils
+          sudo apt-get install -y wget ca-certificates gnupg file binutils curl jq
           wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
           sudo bash /tmp/ascon.sh || true
           echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends             ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+          mkdir -p c3d-probe
+          apt-cache search c3dwebservice | tee c3d-probe/apt-search.txt
+          apt-cache policy c3dwebservice-v1.9.1-stable c3dwebservice | tee c3d-probe/apt-policy.txt || true
 
-      - name: Copy and inspect genuine native templates
+      - name: Install C3D Web Service
         shell: bash
         run: |
           set -euxo pipefail
-          ROOT=/opt/ascon/kompas3d-v25
-          mkdir -p native-structure/files native-structure/unpacked
+          PKG=$(apt-cache search c3dwebservice | awk '{print $1}' | grep -E '^c3dwebservice' | tail -1)
+          echo "PKG=$PKG" | tee c3d-probe/package.txt
+          test -n "$PKG"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$PKG"
+          dpkg -L "$PKG" | tee c3d-probe/files.txt
+          dpkg -s "$PKG" | tee c3d-probe/package-status.txt
 
-          cp "$ROOT/Utils/KLibEditor/Templates/Деталь.m3d" native-structure/files/blank_part.m3d
-          cp "$ROOT/Utils/KLibEditor/Templates/Сборка.a3d" native-structure/files/blank_assembly.a3d
-          cp "$ROOT/Utils/KLibEditor/Templates/Фрагмент.frw" native-structure/files/blank_fragment.frw
-          cp "$ROOT/Samples/Models/Bracket.m3d" native-structure/files/sample_part.m3d
-          cp "$ROOT/Samples/Configurations/Pin/Pin.a3d" native-structure/files/sample_assembly.a3d
-          cp "$ROOT/Samples/Drawings/SAMPLE.frw" native-structure/files/sample_fragment.frw
-          cp "$ROOT/Samples/Drawings/SAMPLE4.cdw" native-structure/files/sample_drawing.cdw
-
+      - name: Inspect service and conversion endpoints
+        shell: bash
+        run: |
+          set -euxo pipefail
+          PKG=$(cut -d= -f2 c3d-probe/package.txt)
           {
-            for f in native-structure/files/*; do
-              echo "===== $f ====="
-              file "$f"
-              stat -c 'SIZE=%s' "$f"
-              sha256sum "$f"
-              echo '--- ZIP LIST ---'
-              unzip -l "$f" || true
-              echo '--- ASCII HEAD ---'
-              xxd -l 256 "$f" || true
-              echo '--- STRINGS ---'
-              strings -a "$f" | head -300 || true
-            done
-          } > native-structure/structure.txt
+            echo '=== executables ==='
+            while read -r f; do
+              [ -f "$f" ] && [ -x "$f" ] && echo "$f"
+            done < c3d-probe/files.txt
+            echo '=== configs/docs ==='
+            grep -Ei '\.(json|yaml|yml|conf|ini|md|txt|html)$' c3d-probe/files.txt || true
+          } | tee c3d-probe/inventory.txt
 
-          python3 - <<'PY'
-          from pathlib import Path
-          import zipfile, json, hashlib, os
-          root=Path("native-structure/files")
-          out=Path("native-structure/unpacked")
-          report={}
-          for p in sorted(root.iterdir()):
-              entry={"size":p.stat().st_size,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"zip":zipfile.is_zipfile(p)}
-              if zipfile.is_zipfile(p):
-                  d=out/p.name
-                  d.mkdir(parents=True,exist_ok=True)
-                  with zipfile.ZipFile(p) as z:
-                      entry["entries"]=[]
-                      for zi in z.infolist():
-                          entry["entries"].append({"name":zi.filename,"size":zi.file_size,"compress":zi.compress_size,"crc":zi.CRC})
-                          # Extract only modest entries; native geometry blobs are also kept in the original file.
-                          if zi.file_size <= 2_000_000:
-                              z.extract(zi,d)
-              report[p.name]=entry
-          Path("native-structure/report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
-          PY
+          while read -r f; do
+            [ -f "$f" ] || continue
+            case "$f" in
+              *.json|*.yaml|*.yml|*.conf|*.ini|*.md|*.txt)
+                echo "===== $f =====" >> c3d-probe/config-content.txt
+                sed -n '1,600p' "$f" >> c3d-probe/config-content.txt 2>/dev/null || true
+                ;;
+            esac
+          done < c3d-probe/files.txt
 
-          find native-structure/unpacked -type f -printf '%P %s\n' | sort > native-structure/unpacked-files.txt
+          while read -r exe; do
+            [ -x "$exe" ] || continue
+            echo "===== $exe =====" >> c3d-probe/exe-help.txt
+            "$exe" --help >> c3d-probe/exe-help.txt 2>&1 || true
+            "$exe" -h >> c3d-probe/exe-help.txt 2>&1 || true
+            strings -a "$exe" | grep -Ei 'http|swagger|openapi|convert|import|export|step|stp|c3d|brep|model|port|listen|license' | head -1000 >> c3d-probe/exe-strings.txt || true
+          done < <(awk '/^\/.*$/{print}' c3d-probe/inventory.txt)
 
-          {
-            echo '=== text/XML content extracted from containers ==='
-            find native-structure/unpacked -type f -size -500k -print0 | while IFS= read -r -d '' f; do
-              if file "$f" | grep -Eqi 'text|XML|JSON|ASCII|Unicode'; then
-                echo "===== $f ====="
-                sed -n '1,400p' "$f" 2>/dev/null || strings -a "$f" | head -400
-              fi
-            done
-          } > native-structure/text-content.txt
+          systemctl list-unit-files | grep -i c3d | tee c3d-probe/systemd.txt || true
+          find /etc/systemd /lib/systemd -type f -iname '*c3d*' -o -iname '*webservice*' 2>/dev/null | tee c3d-probe/systemd-files.txt || true
+          while read -r u; do [ -f "$u" ] && { echo "===== $u ====="; cat "$u"; }; done < c3d-probe/systemd-files.txt > c3d-probe/systemd-content.txt || true
 
-          cp "$ROOT/Bin/Resources/docTemplates/m3d.xml" native-structure/m3d-template.xml
-          cp "$ROOT/Bin/Resources/docTemplates/a3d.xml" native-structure/a3d-template.xml
-          cp "$ROOT/Bin/Resources/docTemplates/frw.xml" native-structure/frw-template.xml
-          cp "$ROOT/Bin/Resources/docTemplates/cdw.xml" native-structure/cdw-template.xml
-          cp "$ROOT/Bin/Resources/byModules/k3DConverters_res.xml" native-structure/k3DConverters_res.xml
-
-      - uses: actions/upload-artifact@v4
+      - name: Upload C3D service probe
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: 7075975-native-container-structure
-          path: native-structure/
+          name: 7075975-c3d-webservice-probe
+          path: c3d-probe/
           if-no-files-found: error
