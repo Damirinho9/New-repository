@@ -75,7 +75,7 @@ jobs:
           print("CONST_STEP",getattr(c,"ksConverterFromSTEP",None))
 
           docs=app.GetDocuments()
-          doc=require(docs.Add(c.ksDocumentPart, True),"create part")
+          doc=require(docs.AddWithDefaultSettings(c.ksDocumentPart, True),"create part")
           src=Path("input/workpiece.step").resolve()
           out=Path("native-out/02_workpiece_probe.m3d").resolve()
 
