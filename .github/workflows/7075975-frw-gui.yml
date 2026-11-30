@@ -134,7 +134,16 @@ jobs:
             xdotool click 1
             sleep 4
 
-            # One keyboard activation only if the button did not close the dialog.
+            # New package may expose additional agreement pages as embedded
+            # modal layers without a separate X11 title. Accept the same fixed
+            # button a few more times; once the layer is gone these clicks are harmless.
+            for extra in $(seq 1 5); do
+              xdotool mousemove --sync "$ACCEPT_X" "$ACCEPT_Y"
+              xdotool click 1
+              sleep 2
+            done
+
+            # One keyboard activation only if the titled dialog still exists.
             CUR=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
             if [ -n "$CUR" ]; then
               xdotool windowfocus --sync "$CUR"
