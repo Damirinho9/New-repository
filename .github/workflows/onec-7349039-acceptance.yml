@@ -1,0 +1,264 @@
+name: onec-7349039-acceptance
+on:
+  push:
+    branches: [onec-7349039-native]
+    paths:
+      - '.github/workflows/onec-7349039-acceptance.yml'
+      - 'onec-7349039/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate Vistell XML configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/cc-1c-skills"
+          git clone --quiet https://github.com/Nikolay-Shirokov/cc-1c-skills.git "$tools"
+          git -C "$tools" checkout --quiet 4fc37e1f992057847228a69837337bd3c141c059
+          python -m pip install -q lxml
+          src="$RUNNER_TEMP/vistell-xml"
+          python onec-7349039/generate.py "$tools" "$src"
+          echo "SRC=$src" >> "$GITHUB_ENV"
+
+      - name: Static XML acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$SRC/Configuration.xml"
+          for f in             Catalogs/Номенклатура.xml Catalogs/Поставщики.xml Catalogs/Сотрудники.xml Catalogs/Склады.xml             InformationRegisters/НормативыЗапасов.xml AccumulationRegisters/ОстаткиМатериалов.xml             Documents/ВводНачальныхОстатков.xml Documents/ПоступлениеМатериалов.xml             Documents/РасходМатериалов.xml Documents/КорректировкаОстатков.xml             Reports/ОстаткиМатериалов.xml Reports/МатериалыНижеМинимальногоЗапаса.xml Reports/РекомендуемыеЗакупки.xml; do
+            test -s "$SRC/$f" || { echo "STATIC_MISSING=$f"; exit 1; }
+          done
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from lxml import etree
+          src=Path(os.environ['SRC'])
+          files=list(src.rglob('*.xml'))
+          for p in files:
+              etree.parse(str(p))
+          print(f'STATIC_XML_VALID=PASS;FILES={len(files)}')
+          PY
+
+      - name: Pull native 1C platform images
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull logobobah/onec-server11_xvfb:8.3.27.1508
+          docker pull logobobah/onec-client-xorgxrdp-lxde:8.3.27.1508
+          cat > "$RUNNER_TEMP/Dockerfile.client" <<'EOF'
+          FROM logobobah/onec-client-xorgxrdp-lxde:8.3.27.1508
+          RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq scrot
+          EOF
+          docker build -q -t vistell-client-tools -f "$RUNNER_TEMP/Dockerfile.client" "$RUNNER_TEMP"
+
+      - name: Create and check native infobase
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/vistell-native"
+          out="$GITHUB_WORKSPACE/onec-7349039/native-output"
+          rm -rf "$work" "$out"
+          mkdir -p "$work/data" "$work/db" "$work/tmp" "$work/restore-data" "$work/restored-db" "$out/screenshots"
+          chmod -R 777 "$work" "$out"
+          echo "WORK=$work" >> "$GITHUB_ENV"
+          echo "OUT=$out" >> "$GITHUB_ENV"
+          docker run --rm --entrypoint /bin/bash -v "$SRC:/src:ro" -v "$work:/work" -v "$out:/out"             logobobah/onec-server11_xvfb:8.3.27.1508 -lc '
+              set -euo pipefail
+              IBCMD=/opt/1cv8/x86_64/8.3.27.1508/ibcmd
+              "$IBCMD" --version 2>&1 | tee /out/platform.txt || true
+              "$IBCMD" infobase create --data=/work/data --db-path=/work/db --create-database --import=/src --apply --force 2>&1 | tee /out/01-create-import.log
+              "$IBCMD" infobase config check --data=/work/data --db-path=/work/db 2>&1 | tee /out/02-config-check.log
+              test -f /work/db/1Cv8.1CD
+              printf "CREATEINFOBASE=PASS\nLOAD_CONFIG=PASS\nUPDATE_DB_CFG=PASS\nCHECK_MODULES=PASS\n" | tee /out/native-status.txt
+            '
+
+      - name: Start native standalone server
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name vistell-ibsrv --network host             --entrypoint /opt/1cv8/x86_64/8.3.27.1508/ibsrv             -v "$WORK:/work" logobobah/onec-server11_xvfb:8.3.27.1508             --data=/work/data --db-path=/work/db >/dev/null
+          for i in $(seq 1 60); do
+            docker logs vistell-ibsrv 2>&1 | tee "$OUT/03-ibsrv.log" | grep -qi ready && break
+            docker inspect -f '{{.State.Running}}' vistell-ibsrv 2>/dev/null | grep -q true || { docker logs vistell-ibsrv; exit 1; }
+            sleep 2
+          done
+
+      - name: Seed Vistell demo data through real thin client
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f "$WORK/tmp/7349039-seed.ok"
+          docker run --rm --network host --entrypoint /bin/bash -v "$WORK/tmp:/tmp" vistell-client-tools -lc '
+            set -euo pipefail
+            export HOME=/tmp/home-seed; mkdir -p "$HOME"; export DISPLAY=:99
+            Xvfb :99 -screen 0 1440x900x24 >/tmp/xvfb-seed.log 2>&1 & xp=$!; sleep 2
+            C=/opt/1cv8/x86_64/8.3.27.1508/1cv8c
+            timeout 180s "$C" ENTERPRISE "/WShttp://127.0.0.1:8314" /Cseed-vistell /DisableStartupDialogs /DisableStartupMessages /Out/tmp/seed.log || true
+            kill "$xp" >/dev/null 2>&1 || true
+            test -s /tmp/7349039-seed.ok
+            cat /tmp/7349039-seed.ok
+            grep -q '^SEED_DONE' /tmp/7349039-seed.ok
+            chmod -R a+rwX /tmp 2>/dev/null || true
+          '
+          cp "$WORK/tmp/7349039-seed.ok" "$OUT/04-seed.txt"
+          cp "$WORK/tmp/seed.log" "$OUT/04-seed-client.log" 2>/dev/null || true
+          echo "TEST_DATA_SEEDED=PASS" | sudo tee -a "$OUT/native-status.txt" >/dev/null
+
+      - name: Functional acceptance inside 1C
+        shell: bash
+        run: |
+          set -euo pipefail
+          terminate_sessions() {
+            docker exec vistell-ibsrv /opt/1cv8/x86_64/8.3.27.1508/ibcmd --pid=1 session list > "$OUT/sessions.txt" 2>&1 || true
+            while read -r sid; do
+              [ -n "$sid" ] || continue
+              docker exec vistell-ibsrv /opt/1cv8/x86_64/8.3.27.1508/ibcmd --pid=1 session terminate --session="$sid" >> "$OUT/session-terminate.txt" 2>&1 || true
+            done < <(sed -nE 's/^[[:space:]]*session[[:space:]]*:[[:space:]]*([^[:space:]]+).*$/\1/p' "$OUT/sessions.txt")
+            sleep 2
+          }
+          terminate_sessions
+          rm -f "$WORK/tmp/7349039-verify.ok"
+          docker run --rm --network host --entrypoint /bin/bash -v "$WORK/tmp:/tmp" vistell-client-tools -lc '
+            set -euo pipefail
+            export HOME=/tmp/home-verify; mkdir -p "$HOME"; export DISPLAY=:98
+            Xvfb :98 -screen 0 1440x900x24 >/tmp/xvfb-verify.log 2>&1 & xp=$!; sleep 2
+            C=/opt/1cv8/x86_64/8.3.27.1508/1cv8c
+            timeout 240s "$C" ENTERPRISE "/WShttp://127.0.0.1:8314" /Cverify-vistell /DisableStartupDialogs /DisableStartupMessages /Out/tmp/verify.log || true
+            kill "$xp" >/dev/null 2>&1 || true
+            test -s /tmp/7349039-verify.ok
+            cat /tmp/7349039-verify.ok
+            chmod -R a+rwX /tmp 2>/dev/null || true
+          '
+          cp "$WORK/tmp/7349039-verify.ok" "$OUT/05-functional-acceptance.txt"
+          cp "$WORK/tmp/verify.log" "$OUT/05-verify-client.log" 2>/dev/null || true
+          for marker in TEST_DATA INITIAL_BALANCES DEFICIT_DETECTION RECOMMENDED_PURCHASE FULL_RECEIPT PARTIAL_RECEIPT DISCREPANCY EXPENSE_POSTING NEGATIVE_BALANCE_BLOCKED INVENTORY_ADJUSTMENT REPOST_NO_DUPLICATION STOCK_REPORT DEFICIT_REPORT PURCHASE_REPORT; do
+            grep -q "$marker=PASS" "$OUT/05-functional-acceptance.txt" || { echo "MISSING_MARKER=$marker"; cat "$OUT/05-functional-acceptance.txt"; exit 1; }
+            echo "$marker=PASS" | sudo tee -a "$OUT/native-status.txt" >/dev/null
+          done
+          terminate_sessions
+
+      - name: Capture real 1C GUI evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          capture_one() {
+            param="$1"; file="$2"; disp="$3"; wait="$4"
+            docker run --rm --network host --entrypoint /bin/bash -v "$WORK/tmp:/tmp" vistell-client-tools -lc "
+              set -euo pipefail
+              export HOME=/tmp/home-$param; mkdir -p \"\$HOME\"; export DISPLAY=:$disp
+              Xvfb :$disp -screen 0 1440x900x24 >/tmp/xvfb-$param.log 2>&1 & xp=\$!; sleep 2
+              C=/opt/1cv8/x86_64/8.3.27.1508/1cv8c
+              \"\$C\" ENTERPRISE \"/WShttp://127.0.0.1:8314\" \"/C$param\" /DisableStartupDialogs /DisableStartupMessages \"/Out/tmp/$param.log\" &
+              p=\$!; sleep $wait
+              scrot \"/tmp/$file\"
+              kill \"\$p\" >/dev/null 2>&1 || true
+              pkill -9 -x 1cv8c >/dev/null 2>&1 || true
+              pkill -9 -x 1cv8 >/dev/null 2>&1 || true
+              kill \"\$xp\" >/dev/null 2>&1 || true
+              chmod -R a+rwX /tmp 2>/dev/null || true
+            "
+            cp "$WORK/tmp/$file" "$OUT/screenshots/$file"
+            test -s "$OUT/screenshots/$file"
+          }
+          capture_one shot-main 01-main.png 97 14
+          capture_one shot-nomenclature 02-nomenclature.png 96 16
+          capture_one shot-request 03-request.png 95 18
+          capture_one shot-order 04-order.png 94 18
+          capture_one shot-receipt 05-receipt.png 93 18
+          capture_one shot-expense 06-expense.png 92 18
+          capture_one shot-adjustment 07-adjustment.png 91 18
+          capture_one shot-stock-report 08-stock-report.png 90 18
+          capture_one shot-deficit-report 09-deficit-report.png 89 18
+          capture_one shot-purchase-report 10-purchase-report.png 88 18
+          file "$OUT/screenshots/"*.png | tee "$OUT/evidence-images.txt"
+          test "$(find "$OUT/screenshots" -maxdepth 1 -name '*.png' | wc -l)" -eq 10
+          echo "GUI_SCREENSHOTS=PASS" | sudo tee -a "$OUT/native-status.txt" >/dev/null
+
+      - name: Dump CF and DT, then restore DT
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker exec vistell-ibsrv /opt/1cv8/x86_64/8.3.27.1508/ibcmd --pid=1 session list > "$OUT/sessions-before-dump.txt" 2>&1 || true
+          while read -r sid; do
+            [ -n "$sid" ] || continue
+            docker exec vistell-ibsrv /opt/1cv8/x86_64/8.3.27.1508/ibcmd --pid=1 session terminate --session="$sid" >> "$OUT/session-terminate-before-dump.txt" 2>&1 || true
+          done < <(sed -nE 's/^[[:space:]]*session[[:space:]]*:[[:space:]]*([^[:space:]]+).*$/\1/p' "$OUT/sessions-before-dump.txt")
+          docker rm -f vistell-ibsrv >/dev/null 2>&1 || true
+          sleep 2
+          docker run --rm --entrypoint /bin/bash -v "$WORK:/work" -v "$OUT:/out" logobobah/onec-server11_xvfb:8.3.27.1508 -lc '
+            set -euo pipefail
+            IBCMD=/opt/1cv8/x86_64/8.3.27.1508/ibcmd
+            "$IBCMD" infobase config save --data=/work/data --db-path=/work/db /out/7349039_Vistell_ТоварныеЗапасы.cf 2>&1 | tee /out/06-save-cf.log
+            "$IBCMD" infobase dump --data=/work/data --db-path=/work/db /out/7349039_Vistell_ТоварныеЗапасы.dt 2>&1 | tee /out/07-dump-dt.log
+            test -s /out/7349039_Vistell_ТоварныеЗапасы.cf
+            test -s /out/7349039_Vistell_ТоварныеЗапасы.dt
+            "$IBCMD" infobase create --data=/work/restore-data --db-path=/work/restored-db --create-database --restore=/out/7349039_Vistell_ТоварныеЗапасы.dt 2>&1 | tee /out/08-restore-dt.log
+            "$IBCMD" infobase config check --data=/work/restore-data --db-path=/work/restored-db 2>&1 | tee /out/09-restored-check.log
+            sha256sum /out/7349039_Vistell_ТоварныеЗапасы.cf /out/7349039_Vistell_ТоварныеЗапасы.dt | tee /out/sha256.txt
+            chmod -R a+rwX /out /work
+          '
+          echo "DUMP_CF=PASS" | sudo tee -a "$OUT/native-status.txt" >/dev/null
+          echo "DUMP_IB=PASS" | sudo tee -a "$OUT/native-status.txt" >/dev/null
+          echo "RESTORE_IB=PASS" | sudo tee -a "$OUT/native-status.txt" >/dev/null
+
+      - name: Verify restored DT through real thin client
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name vistell-restored-ibsrv --network host             --entrypoint /opt/1cv8/x86_64/8.3.27.1508/ibsrv             -v "$WORK:/work" logobobah/onec-server11_xvfb:8.3.27.1508             --data=/work/restore-data --db-path=/work/restored-db >/dev/null
+          for i in $(seq 1 60); do docker logs vistell-restored-ibsrv 2>&1 | grep -qi ready && break; sleep 2; done
+          rm -f "$WORK/tmp/7349039-verify.ok"
+          docker run --rm --network host --entrypoint /bin/bash -v "$WORK/tmp:/tmp" vistell-client-tools -lc '
+            set -euo pipefail
+            export HOME=/tmp/home-restored; mkdir -p "$HOME"; export DISPLAY=:86
+            Xvfb :86 -screen 0 1440x900x24 >/tmp/xvfb-restored.log 2>&1 & xp=$!; sleep 2
+            C=/opt/1cv8/x86_64/8.3.27.1508/1cv8c
+            timeout 240s "$C" ENTERPRISE "/WShttp://127.0.0.1:8314" /Cverify-vistell /DisableStartupDialogs /DisableStartupMessages /Out/tmp/restored.log || true
+            kill "$xp" >/dev/null 2>&1 || true
+            test -s /tmp/7349039-verify.ok
+            chmod -R a+rwX /tmp 2>/dev/null || true
+          '
+          cp "$WORK/tmp/7349039-verify.ok" "$OUT/10-restored-functional-acceptance.txt"
+          cp "$WORK/tmp/restored.log" "$OUT/10-restored-client.log" 2>/dev/null || true
+          for marker in TEST_DATA INITIAL_BALANCES DEFICIT_DETECTION RECOMMENDED_PURCHASE FULL_RECEIPT PARTIAL_RECEIPT DISCREPANCY EXPENSE_POSTING NEGATIVE_BALANCE_BLOCKED INVENTORY_ADJUSTMENT REPOST_NO_DUPLICATION STOCK_REPORT DEFICIT_REPORT PURCHASE_REPORT; do
+            grep -q "$marker=PASS" "$OUT/10-restored-functional-acceptance.txt" || { echo "RESTORED_MISSING_MARKER=$marker"; exit 1; }
+          done
+          echo "RESTORED_RUNTIME=PASS" | sudo tee -a "$OUT/native-status.txt" >/dev/null
+          echo "PLATFORM=1C_8.3.27.1508" | sudo tee -a "$OUT/native-status.txt" >/dev/null
+          cat "$OUT/native-status.txt"
+
+      - name: Cleanup servers
+        if: always()
+        shell: bash
+        run: |
+          docker rm -f vistell-ibsrv vistell-restored-ibsrv >/dev/null 2>&1 || true
+          sudo chmod -R a+rwX onec-7349039/native-output 2>/dev/null || true
+
+      - name: Upload native delivery
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7349039-native-delivery
+          path: |
+            onec-7349039/native-output/7349039_Vistell_ТоварныеЗапасы.cf
+            onec-7349039/native-output/7349039_Vistell_ТоварныеЗапасы.dt
+            onec-7349039/native-output/sha256.txt
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload native evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7349039-native-evidence
+          path: onec-7349039/native-output/
+          if-no-files-found: warn
+          retention-days: 7
