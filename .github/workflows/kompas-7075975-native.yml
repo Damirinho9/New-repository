@@ -19,7 +19,7 @@ jobs:
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y wget ca-certificates gnupg binutils file unzip desktop-file-utils xvfb procps iproute2 libxcb-res0 libxcb-dri2-0 libxcb-xkb1
+          sudo apt-get install -y wget ca-certificates gnupg binutils file unzip desktop-file-utils xvfb xserver-xephyr openbox procps iproute2 libxcb-res0 libxcb-dri2-0 libxcb-xkb1
           wget -qO /tmp/ascon-personal.sh https://repo.ascon.ru/personal/scripts/ascon-personal-deb.sh
           cat /tmp/ascon-personal.sh
           wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
@@ -48,8 +48,17 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          xvfb-run -a --server-args="-screen 0 1600x1000x24 -ac" kompas-study-v25 >converter-probe/study.out 2>converter-probe/study.err &
-          WRAPPER_PID=$!
+          Xvfb :99 -screen 0 1600x1000x24 -ac >converter-probe/xvfb.log 2>&1 &
+          XVFB_PID=$!
+          sleep 2
+          DISPLAY=:99 Xephyr :5 -screen 1400x900 -ac >converter-probe/xephyr.log 2>&1 &
+          XEPHYR_PID=$!
+          sleep 2
+          DISPLAY=:5 openbox >converter-probe/openbox.log 2>&1 &
+          OPENBOX_PID=$!
+          sleep 2
+          DISPLAY=:5 nohup kompas-study-v25 >converter-probe/study.out 2>converter-probe/study.err &
+          STUDY_PID=$!
           for i in $(seq 1 90); do
             if ss -ltnp | grep -Eq 'kStudy|kKompas|kHome'; then
               break
@@ -57,11 +66,13 @@ jobs:
             sleep 2
           done
           ss -ltnp | tee converter-probe/sockets.txt
+          pgrep -a -f 'kStudy|kompas-study|kKompas' | tee converter-probe/processes.txt || true
           ss -ltnp | grep -Eq 'kStudy|kKompas|kHome'
           export KOMPAS_DIR=/opt/ascon/kompas3d-v25
+          export DISPLAY=:5
           python3 kompas-linux/build_native.py | tee converter-probe/builder.txt
           cp -a kompas-linux/study-smoke/. converter-probe/
-          kill "$WRAPPER_PID" 2>/dev/null || true
+          kill "$STUDY_PID" "$OPENBOX_PID" "$XEPHYR_PID" "$XVFB_PID" 2>/dev/null || true
           test -s converter-probe/smoke.frw
           test -s converter-probe/smoke.m3d
           test -s converter-probe/smoke.a3d
