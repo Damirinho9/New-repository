@@ -79,7 +79,7 @@ if doc is None:
     log("CREATE_DIALOG",create)
     if not create: raise RuntimeError("new document dialog not found")
     # Fragment tile is the 4th item in the first row.
-    subprocess.run(["xdotool","mousemove","--window",create,"632","128"],check=False)
+    subprocess.run(["xdotool","mousemove","--window",create,"464","128"],check=False)
     subprocess.run(["xdotool","click","1"],check=False)
     time.sleep(7)
     active=None
