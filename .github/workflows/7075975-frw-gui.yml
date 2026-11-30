@@ -11,7 +11,7 @@ on:
 jobs:
   frw:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -20,18 +20,16 @@ jobs:
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y \
-            wget ca-certificates gnupg desktop-file-utils \
-            xvfb openbox xdotool imagemagick x11-utils x11-xserver-utils \
-            mesa-utils libgl1-mesa-dri xclip net-tools iproute2 \
-            libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxkbcommon-x11-0 unzip
+          sudo apt-get install -y wget ca-certificates gnupg desktop-file-utils \
+            xvfb openbox xdotool imagemagick x11-utils x11-xserver-utils xclip \
+            mesa-utils libgl1-mesa-dri libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxkbcommon-x11-0 unzip
           wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
           sudo bash /tmp/ascon.sh || true
           echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' \
             | sudo tee /etc/apt/sources.list.d/ascon.list
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+            ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25
           mkdir -p native_input native_out evidence
 
       - name: Generate K-4 mechanism DXF
@@ -84,7 +82,7 @@ jobs:
           file native_input/mechanism.dxf
           sha256sum native_input/mechanism.dxf
 
-      - name: GUI import DXF, save FRW, reopen
+      - name: GUI import and native save
         shell: bash
         run: |
           set -euxo pipefail
@@ -97,7 +95,7 @@ jobs:
           openbox >evidence/openbox.log 2>&1 &
           sleep 2
           kompas-v25 >evidence/kompas.out 2>evidence/kompas.err &
-          echo $! > evidence/kompas.pid
+          echo $! >evidence/kompas.pid
 
           MAIN=""
           for i in $(seq 1 90); do
@@ -118,528 +116,126 @@ jobs:
             xdotool windowactivate "$EULA" || true
             xdotool windowfocus "$EULA" || true
 
-            # Some KOMPAS builds require the agreement text to be scrolled before
-            # the accept button reacts. Focus the text area and move to its end.
-            xdotool mousemove --window "$EULA" 250 300
-            xdotool click 1
-            xdotool key ctrl+End || true
-            for k in $(seq 1 8); do xdotool key Page_Down || true; done
-            sleep 1
+            # On this dialog "Принимаю" is the focused/default button.
+            xdotool key Return || true
+            sleep 3
 
-            # Primary path: explicit mouse press/release on the "Принимаю" button.
-            xdotool mousemove --window "$EULA" 325 608
-            xdotool mousedown 1
-            sleep 0.3
-            xdotool mouseup 1
-            sleep 2
-
-            # Keyboard fallbacks. Check after every attempt and stop immediately
-            # once the EULA window disappears.
-            for seqkeys in "Tab Return" "Tab Tab Return" "shift+Tab Return" "space"; do
-              CUR=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ
-
-          xdotool windowactivate "$MAIN"
-          xdotool windowfocus "$MAIN"
-          xdotool key F5 || true
-          sleep 3
-          import -display :99 -window root evidence/01_home.png
-
-          # Proven home-screen link "Открыть..." at the upper left.
-          xdotool mousemove --window "$MAIN" 60 86
-          xdotool click 1
-          sleep 3
-          OPEN=$(xdotool getactivewindow)
-          echo "OPEN=$OPEN" | tee evidence/open-window.txt
-          xdotool getwindowname "$OPEN" | tee evidence/open-title.txt || true
-          test "$OPEN" != "$MAIN"
-          import -display :99 -window root evidence/03_open_dialog.png
-
-          eval "$(xdotool getwindowgeometry --shell "$OPEN")"
-          printf '%s' "$GITHUB_WORKSPACE/native_input/mechanism.dxf" | xclip -selection clipboard
-          xdotool windowfocus "$OPEN"
-          xdotool mousemove $((X + WIDTH * 55 / 100)) $((Y + HEIGHT - 55))
-          xdotool click 1
-          xdotool key ctrl+a
-          xdotool key ctrl+v
-          xdotool key Return
-          sleep 7
-
-          # Accept default DXF import parameters when present.
-          ACTIVE=$(xdotool getactivewindow)
-          TITLE=$(xdotool getwindowname "$ACTIVE" 2>/dev/null || true)
-          echo "POST_OPEN_ACTIVE=$ACTIVE TITLE=$TITLE" | tee evidence/post-open-active.txt
-          if echo "$TITLE" | grep -Eqi 'DXF|DWG|Импорт|парамет'; then
-            xdotool windowfocus "$ACTIVE"
-            xdotool key Return
-            sleep 7
-          fi
-
-          LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
-          if [ -n "$LIC" ]; then
-            xdotool windowfocus "$LIC"
-            xdotool key Escape || true
-            sleep 2
-          fi
-          import -display :99 -window root evidence/04_dxf_open.png
-          xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee evidence/windows-after-open.txt || true
-
-          # Save the imported native document.
-          xdotool windowfocus "$MAIN"
-          xdotool key ctrl+s
-          sleep 3
-          SAVE=$(xdotool getactivewindow)
-          echo "SAVE=$SAVE" | tee evidence/save-window.txt
-          xdotool getwindowname "$SAVE" | tee evidence/save-title.txt || true
-          test "$SAVE" != "$MAIN"
-          import -display :99 -window root evidence/05_save_dialog.png
-
-          eval "$(xdotool getwindowgeometry --shell "$SAVE")"
-          printf '%s' "$GITHUB_WORKSPACE/native_out/01_Кинематический_механизм.frw" | xclip -selection clipboard
-          xdotool windowfocus "$SAVE"
-          xdotool mousemove $((X + WIDTH * 55 / 100)) $((Y + HEIGHT - 55))
-          xdotool click 1
-          xdotool key ctrl+a
-          xdotool key ctrl+v
-          xdotool key Return
-          sleep 8
-
-          # Close warnings without closing the document.
-          LIC2=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
-          if [ -n "$LIC2" ]; then
-            xdotool windowfocus "$LIC2"
-            xdotool key Escape || true
-            sleep 2
-          fi
-
-          import -display :99 -window root evidence/06_after_save.png
-          test -s native_out/01_Кинематический_механизм.frw
-          test $(stat -c%s native_out/01_Кинематический_механизм.frw) -gt 1000
-          file native_out/01_Кинематический_механизм.frw | tee evidence/file-type.txt
-          sha256sum native_out/01_Кинематический_механизм.frw | tee evidence/sha256.txt
-          unzip -t native_out/01_Кинематический_механизм.frw >evidence/unzip-test.txt 2>&1 || true
-
-          # Close document, return to home and reopen the exact FRW.
-          xdotool windowfocus "$MAIN" || true
-          xdotool key ctrl+w || true
-          sleep 3
-          xdotool mousemove --window "$MAIN" 60 86
-          xdotool click 1
-          sleep 3
-          OPEN2=$(xdotool getactivewindow)
-          test "$OPEN2" != "$MAIN"
-          eval "$(xdotool getwindowgeometry --shell "$OPEN2")"
-          printf '%s' "$GITHUB_WORKSPACE/native_out/01_Кинематический_механизм.frw" | xclip -selection clipboard
-          xdotool windowfocus "$OPEN2"
-          xdotool mousemove $((X + WIDTH * 55 / 100)) $((Y + HEIGHT - 55))
-          xdotool click 1
-          xdotool key ctrl+a
-          xdotool key ctrl+v
-          xdotool key Return
-          sleep 7
-
-          LIC3=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
-          if [ -n "$LIC3" ]; then
-            xdotool windowfocus "$LIC3"
-            xdotool key Escape || true
-            sleep 2
-          fi
-          ERR=$(xdotool search --onlyvisible --name 'Ошибка|Error' 2>/dev/null | tail -1 || true)
-          test -z "$ERR"
-          import -display :99 -window root evidence/07_reopened_frw.png
-          echo 'RESULT=PASS_GUI_DXF_TO_NATIVE_FRW_REOPENED' | tee evidence/result.txt
-
-      - name: Strict FRW gate
-        shell: bash
-        run: |
-          set -euxo pipefail
-          test -s native_out/01_Кинематический_механизм.frw
-          grep -q '^RESULT=PASS_GUI_DXF_TO_NATIVE_FRW_REOPENED$' evidence/result.txt
-          test -s evidence/07_reopened_frw.png
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: 7075975-run-a-native-frw
-          path: |
-            native_out/**
-            native_input/mechanism.dxf
-            evidence/**
-          if-no-files-found: error
- 2>/dev/null | tail -1 || true)
-              [ -z "$CUR" ] && break
-              xdotool windowactivate "$CUR" || true
-              xdotool windowfocus "$CUR" || true
-              for key in $seqkeys; do xdotool key "$key" || true; done
-              sleep 2
-            done
-
-            # Last GUI fallback - double click on the proven button coordinate.
-            CUR=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ
-
-          xdotool windowactivate "$MAIN"
-          xdotool windowfocus "$MAIN"
-          xdotool key F5 || true
-          sleep 3
-          import -display :99 -window root evidence/01_home.png
-
-          # Proven home-screen link "Открыть..." at the upper left.
-          xdotool mousemove --window "$MAIN" 60 86
-          xdotool click 1
-          sleep 3
-          OPEN=$(xdotool getactivewindow)
-          echo "OPEN=$OPEN" | tee evidence/open-window.txt
-          xdotool getwindowname "$OPEN" | tee evidence/open-title.txt || true
-          test "$OPEN" != "$MAIN"
-          import -display :99 -window root evidence/03_open_dialog.png
-
-          eval "$(xdotool getwindowgeometry --shell "$OPEN")"
-          printf '%s' "$GITHUB_WORKSPACE/native_input/mechanism.dxf" | xclip -selection clipboard
-          xdotool windowfocus "$OPEN"
-          xdotool mousemove $((X + WIDTH * 55 / 100)) $((Y + HEIGHT - 55))
-          xdotool click 1
-          xdotool key ctrl+a
-          xdotool key ctrl+v
-          xdotool key Return
-          sleep 7
-
-          # Accept default DXF import parameters when present.
-          ACTIVE=$(xdotool getactivewindow)
-          TITLE=$(xdotool getwindowname "$ACTIVE" 2>/dev/null || true)
-          echo "POST_OPEN_ACTIVE=$ACTIVE TITLE=$TITLE" | tee evidence/post-open-active.txt
-          if echo "$TITLE" | grep -Eqi 'DXF|DWG|Импорт|парамет'; then
-            xdotool windowfocus "$ACTIVE"
-            xdotool key Return
-            sleep 7
-          fi
-
-          LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
-          if [ -n "$LIC" ]; then
-            xdotool windowfocus "$LIC"
-            xdotool key Escape || true
-            sleep 2
-          fi
-          import -display :99 -window root evidence/04_dxf_open.png
-          xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee evidence/windows-after-open.txt || true
-
-          # Save the imported native document.
-          xdotool windowfocus "$MAIN"
-          xdotool key ctrl+s
-          sleep 3
-          SAVE=$(xdotool getactivewindow)
-          echo "SAVE=$SAVE" | tee evidence/save-window.txt
-          xdotool getwindowname "$SAVE" | tee evidence/save-title.txt || true
-          test "$SAVE" != "$MAIN"
-          import -display :99 -window root evidence/05_save_dialog.png
-
-          eval "$(xdotool getwindowgeometry --shell "$SAVE")"
-          printf '%s' "$GITHUB_WORKSPACE/native_out/01_Кинематический_механизм.frw" | xclip -selection clipboard
-          xdotool windowfocus "$SAVE"
-          xdotool mousemove $((X + WIDTH * 55 / 100)) $((Y + HEIGHT - 55))
-          xdotool click 1
-          xdotool key ctrl+a
-          xdotool key ctrl+v
-          xdotool key Return
-          sleep 8
-
-          # Close warnings without closing the document.
-          LIC2=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
-          if [ -n "$LIC2" ]; then
-            xdotool windowfocus "$LIC2"
-            xdotool key Escape || true
-            sleep 2
-          fi
-
-          import -display :99 -window root evidence/06_after_save.png
-          test -s native_out/01_Кинематический_механизм.frw
-          test $(stat -c%s native_out/01_Кинематический_механизм.frw) -gt 1000
-          file native_out/01_Кинематический_механизм.frw | tee evidence/file-type.txt
-          sha256sum native_out/01_Кинематический_механизм.frw | tee evidence/sha256.txt
-          unzip -t native_out/01_Кинематический_механизм.frw >evidence/unzip-test.txt 2>&1 || true
-
-          # Close document, return to home and reopen the exact FRW.
-          xdotool windowfocus "$MAIN" || true
-          xdotool key ctrl+w || true
-          sleep 3
-          xdotool mousemove --window "$MAIN" 60 86
-          xdotool click 1
-          sleep 3
-          OPEN2=$(xdotool getactivewindow)
-          test "$OPEN2" != "$MAIN"
-          eval "$(xdotool getwindowgeometry --shell "$OPEN2")"
-          printf '%s' "$GITHUB_WORKSPACE/native_out/01_Кинематический_механизм.frw" | xclip -selection clipboard
-          xdotool windowfocus "$OPEN2"
-          xdotool mousemove $((X + WIDTH * 55 / 100)) $((Y + HEIGHT - 55))
-          xdotool click 1
-          xdotool key ctrl+a
-          xdotool key ctrl+v
-          xdotool key Return
-          sleep 7
-
-          LIC3=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
-          if [ -n "$LIC3" ]; then
-            xdotool windowfocus "$LIC3"
-            xdotool key Escape || true
-            sleep 2
-          fi
-          ERR=$(xdotool search --onlyvisible --name 'Ошибка|Error' 2>/dev/null | tail -1 || true)
-          test -z "$ERR"
-          import -display :99 -window root evidence/07_reopened_frw.png
-          echo 'RESULT=PASS_GUI_DXF_TO_NATIVE_FRW_REOPENED' | tee evidence/result.txt
-
-      - name: Strict FRW gate
-        shell: bash
-        run: |
-          set -euxo pipefail
-          test -s native_out/01_Кинематический_механизм.frw
-          grep -q '^RESULT=PASS_GUI_DXF_TO_NATIVE_FRW_REOPENED$' evidence/result.txt
-          test -s evidence/07_reopened_frw.png
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: 7075975-run-a-native-frw
-          path: |
-            native_out/**
-            native_input/mechanism.dxf
-            evidence/**
-          if-no-files-found: error
- 2>/dev/null | tail -1 || true)
+            CUR=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
             if [ -n "$CUR" ]; then
-              xdotool windowactivate "$CUR" || true
+              # Mouse fallback on the visual center of "Принимаю".
               xdotool windowfocus "$CUR" || true
               xdotool mousemove --window "$CUR" 325 608
-              xdotool click --repeat 2 --delay 180 1
+              xdotool click 1
+              sleep 3
+            fi
+
+            CUR=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
+            if [ -n "$CUR" ]; then
+              # Final keyboard fallback.
+              xdotool windowfocus "$CUR" || true
+              xdotool key Tab || true
+              xdotool key shift+Tab || true
+              xdotool key space || true
               sleep 3
             fi
             import -display :99 -window root evidence/00_eula_after.png || true
           fi
-          EULA_AFTER=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ
 
-          xdotool windowactivate "$MAIN"
-          xdotool windowfocus "$MAIN"
-          xdotool key F5 || true
-          sleep 3
-          import -display :99 -window root evidence/01_home.png
-
-          # Proven home-screen link "Открыть..." at the upper left.
-          xdotool mousemove --window "$MAIN" 60 86
-          xdotool click 1
-          sleep 3
-          OPEN=$(xdotool getactivewindow)
-          echo "OPEN=$OPEN" | tee evidence/open-window.txt
-          xdotool getwindowname "$OPEN" | tee evidence/open-title.txt || true
-          test "$OPEN" != "$MAIN"
-          import -display :99 -window root evidence/03_open_dialog.png
-
-          eval "$(xdotool getwindowgeometry --shell "$OPEN")"
-          printf '%s' "$GITHUB_WORKSPACE/native_input/mechanism.dxf" | xclip -selection clipboard
-          xdotool windowfocus "$OPEN"
-          xdotool mousemove $((X + WIDTH * 55 / 100)) $((Y + HEIGHT - 55))
-          xdotool click 1
-          xdotool key ctrl+a
-          xdotool key ctrl+v
-          xdotool key Return
-          sleep 7
-
-          # Accept default DXF import parameters when present.
-          ACTIVE=$(xdotool getactivewindow)
-          TITLE=$(xdotool getwindowname "$ACTIVE" 2>/dev/null || true)
-          echo "POST_OPEN_ACTIVE=$ACTIVE TITLE=$TITLE" | tee evidence/post-open-active.txt
-          if echo "$TITLE" | grep -Eqi 'DXF|DWG|Импорт|парамет'; then
-            xdotool windowfocus "$ACTIVE"
-            xdotool key Return
-            sleep 7
-          fi
-
-          LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
-          if [ -n "$LIC" ]; then
-            xdotool windowfocus "$LIC"
-            xdotool key Escape || true
-            sleep 2
-          fi
-          import -display :99 -window root evidence/04_dxf_open.png
-          xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee evidence/windows-after-open.txt || true
-
-          # Save the imported native document.
-          xdotool windowfocus "$MAIN"
-          xdotool key ctrl+s
-          sleep 3
-          SAVE=$(xdotool getactivewindow)
-          echo "SAVE=$SAVE" | tee evidence/save-window.txt
-          xdotool getwindowname "$SAVE" | tee evidence/save-title.txt || true
-          test "$SAVE" != "$MAIN"
-          import -display :99 -window root evidence/05_save_dialog.png
-
-          eval "$(xdotool getwindowgeometry --shell "$SAVE")"
-          printf '%s' "$GITHUB_WORKSPACE/native_out/01_Кинематический_механизм.frw" | xclip -selection clipboard
-          xdotool windowfocus "$SAVE"
-          xdotool mousemove $((X + WIDTH * 55 / 100)) $((Y + HEIGHT - 55))
-          xdotool click 1
-          xdotool key ctrl+a
-          xdotool key ctrl+v
-          xdotool key Return
-          sleep 8
-
-          # Close warnings without closing the document.
-          LIC2=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
-          if [ -n "$LIC2" ]; then
-            xdotool windowfocus "$LIC2"
-            xdotool key Escape || true
-            sleep 2
-          fi
-
-          import -display :99 -window root evidence/06_after_save.png
-          test -s native_out/01_Кинематический_механизм.frw
-          test $(stat -c%s native_out/01_Кинематический_механизм.frw) -gt 1000
-          file native_out/01_Кинематический_механизм.frw | tee evidence/file-type.txt
-          sha256sum native_out/01_Кинематический_механизм.frw | tee evidence/sha256.txt
-          unzip -t native_out/01_Кинематический_механизм.frw >evidence/unzip-test.txt 2>&1 || true
-
-          # Close document, return to home and reopen the exact FRW.
-          xdotool windowfocus "$MAIN" || true
-          xdotool key ctrl+w || true
-          sleep 3
-          xdotool mousemove --window "$MAIN" 60 86
-          xdotool click 1
-          sleep 3
-          OPEN2=$(xdotool getactivewindow)
-          test "$OPEN2" != "$MAIN"
-          eval "$(xdotool getwindowgeometry --shell "$OPEN2")"
-          printf '%s' "$GITHUB_WORKSPACE/native_out/01_Кинематический_механизм.frw" | xclip -selection clipboard
-          xdotool windowfocus "$OPEN2"
-          xdotool mousemove $((X + WIDTH * 55 / 100)) $((Y + HEIGHT - 55))
-          xdotool click 1
-          xdotool key ctrl+a
-          xdotool key ctrl+v
-          xdotool key Return
-          sleep 7
-
-          LIC3=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
-          if [ -n "$LIC3" ]; then
-            xdotool windowfocus "$LIC3"
-            xdotool key Escape || true
-            sleep 2
-          fi
-          ERR=$(xdotool search --onlyvisible --name 'Ошибка|Error' 2>/dev/null | tail -1 || true)
-          test -z "$ERR"
-          import -display :99 -window root evidence/07_reopened_frw.png
-          echo 'RESULT=PASS_GUI_DXF_TO_NATIVE_FRW_REOPENED' | tee evidence/result.txt
-
-      - name: Strict FRW gate
-        shell: bash
-        run: |
-          set -euxo pipefail
-          test -s native_out/01_Кинематический_механизм.frw
-          grep -q '^RESULT=PASS_GUI_DXF_TO_NATIVE_FRW_REOPENED$' evidence/result.txt
-          test -s evidence/07_reopened_frw.png
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: 7075975-run-a-native-frw
-          path: |
-            native_out/**
-            native_input/mechanism.dxf
-            evidence/**
-          if-no-files-found: error
- 2>/dev/null | tail -1 || true)
+          EULA_AFTER=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
           echo "EULA_AFTER=$EULA_AFTER" | tee evidence/eula-after.txt
           test -z "$EULA_AFTER"
 
-          xdotool windowactivate "$MAIN"
-          xdotool windowfocus "$MAIN"
+          xdotool windowactivate "$MAIN" || true
+          xdotool windowfocus "$MAIN" || true
           xdotool key F5 || true
           sleep 3
           import -display :99 -window root evidence/01_home.png
 
-          # Proven home-screen link "Открыть..." at the upper left.
-          xdotool mousemove --window "$MAIN" 60 86
+          # Click the home-screen "Открыть..." link.
+          xdotool mousemove --window "$MAIN" 70 100
           xdotool click 1
           sleep 3
           OPEN=$(xdotool getactivewindow)
           echo "OPEN=$OPEN" | tee evidence/open-window.txt
           xdotool getwindowname "$OPEN" | tee evidence/open-title.txt || true
           test "$OPEN" != "$MAIN"
-          import -display :99 -window root evidence/03_open_dialog.png
+          import -display :99 -window root evidence/02_open_dialog.png
 
-          eval "$(xdotool getwindowgeometry --shell "$OPEN")"
+          # Navigate directly to the absolute DXF path.
           printf '%s' "$GITHUB_WORKSPACE/native_input/mechanism.dxf" | xclip -selection clipboard
-          xdotool windowfocus "$OPEN"
-          xdotool mousemove $((X + WIDTH * 55 / 100)) $((Y + HEIGHT - 55))
-          xdotool click 1
+          xdotool windowfocus "$OPEN" || true
+          xdotool key ctrl+l || true
+          sleep 1
           xdotool key ctrl+a
           xdotool key ctrl+v
           xdotool key Return
-          sleep 7
+          sleep 8
 
-          # Accept default DXF import parameters when present.
           ACTIVE=$(xdotool getactivewindow)
           TITLE=$(xdotool getwindowname "$ACTIVE" 2>/dev/null || true)
           echo "POST_OPEN_ACTIVE=$ACTIVE TITLE=$TITLE" | tee evidence/post-open-active.txt
           if echo "$TITLE" | grep -Eqi 'DXF|DWG|Импорт|парамет'; then
-            xdotool windowfocus "$ACTIVE"
+            xdotool windowfocus "$ACTIVE" || true
             xdotool key Return
             sleep 7
           fi
 
           LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
           if [ -n "$LIC" ]; then
-            xdotool windowfocus "$LIC"
+            xdotool windowfocus "$LIC" || true
             xdotool key Escape || true
             sleep 2
           fi
-          import -display :99 -window root evidence/04_dxf_open.png
+          import -display :99 -window root evidence/03_dxf_open.png
           xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee evidence/windows-after-open.txt || true
 
-          # Save the imported native document.
-          xdotool windowfocus "$MAIN"
+          # Ctrl+S on imported DXF should produce a native KOMPAS save dialog.
+          xdotool windowfocus "$MAIN" || true
           xdotool key ctrl+s
           sleep 3
           SAVE=$(xdotool getactivewindow)
           echo "SAVE=$SAVE" | tee evidence/save-window.txt
           xdotool getwindowname "$SAVE" | tee evidence/save-title.txt || true
           test "$SAVE" != "$MAIN"
-          import -display :99 -window root evidence/05_save_dialog.png
+          import -display :99 -window root evidence/04_save_dialog.png
 
-          eval "$(xdotool getwindowgeometry --shell "$SAVE")"
-          printf '%s' "$GITHUB_WORKSPACE/native_out/01_Кинематический_механизм.frw" | xclip -selection clipboard
-          xdotool windowfocus "$SAVE"
-          xdotool mousemove $((X + WIDTH * 55 / 100)) $((Y + HEIGHT - 55))
-          xdotool click 1
+          # Use an ASCII filename. The verified native file is renamed afterwards.
+          printf '%s' "$GITHUB_WORKSPACE/native_out/mechanism.frw" | xclip -selection clipboard
+          xdotool windowfocus "$SAVE" || true
+          xdotool key ctrl+l || true
+          sleep 1
           xdotool key ctrl+a
           xdotool key ctrl+v
           xdotool key Return
           sleep 8
 
-          # Close warnings without closing the document.
           LIC2=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
           if [ -n "$LIC2" ]; then
-            xdotool windowfocus "$LIC2"
+            xdotool windowfocus "$LIC2" || true
             xdotool key Escape || true
             sleep 2
           fi
 
-          import -display :99 -window root evidence/06_after_save.png
-          test -s native_out/01_Кинематический_механизм.frw
-          test $(stat -c%s native_out/01_Кинематический_механизм.frw) -gt 1000
-          file native_out/01_Кинематический_механизм.frw | tee evidence/file-type.txt
-          sha256sum native_out/01_Кинематический_механизм.frw | tee evidence/sha256.txt
-          unzip -t native_out/01_Кинематический_механизм.frw >evidence/unzip-test.txt 2>&1 || true
+          import -display :99 -window root evidence/05_after_save.png
+          test -s native_out/mechanism.frw
+          test $(stat -c%s native_out/mechanism.frw) -gt 1000
+          file native_out/mechanism.frw | tee evidence/file-type.txt
+          sha256sum native_out/mechanism.frw | tee evidence/sha256.txt
+          cp native_out/mechanism.frw "native_out/01_Кинематический_механизм.frw"
 
-          # Close document, return to home and reopen the exact FRW.
+          # Reopen the exact native file from the home screen.
           xdotool windowfocus "$MAIN" || true
           xdotool key ctrl+w || true
           sleep 3
-          xdotool mousemove --window "$MAIN" 60 86
+          xdotool mousemove --window "$MAIN" 70 100
           xdotool click 1
           sleep 3
           OPEN2=$(xdotool getactivewindow)
           test "$OPEN2" != "$MAIN"
-          eval "$(xdotool getwindowgeometry --shell "$OPEN2")"
-          printf '%s' "$GITHUB_WORKSPACE/native_out/01_Кинематический_механизм.frw" | xclip -selection clipboard
-          xdotool windowfocus "$OPEN2"
-          xdotool mousemove $((X + WIDTH * 55 / 100)) $((Y + HEIGHT - 55))
-          xdotool click 1
+          printf '%s' "$GITHUB_WORKSPACE/native_out/mechanism.frw" | xclip -selection clipboard
+          xdotool windowfocus "$OPEN2" || true
+          xdotool key ctrl+l || true
+          sleep 1
           xdotool key ctrl+a
           xdotool key ctrl+v
           xdotool key Return
@@ -647,22 +243,23 @@ jobs:
 
           LIC3=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
           if [ -n "$LIC3" ]; then
-            xdotool windowfocus "$LIC3"
+            xdotool windowfocus "$LIC3" || true
             xdotool key Escape || true
             sleep 2
           fi
           ERR=$(xdotool search --onlyvisible --name 'Ошибка|Error' 2>/dev/null | tail -1 || true)
           test -z "$ERR"
-          import -display :99 -window root evidence/07_reopened_frw.png
+          import -display :99 -window root evidence/06_reopened_frw.png
           echo 'RESULT=PASS_GUI_DXF_TO_NATIVE_FRW_REOPENED' | tee evidence/result.txt
 
       - name: Strict FRW gate
         shell: bash
         run: |
           set -euxo pipefail
-          test -s native_out/01_Кинематический_механизм.frw
+          test -s native_out/mechanism.frw
+          test -s "native_out/01_Кинематический_механизм.frw"
           grep -q '^RESULT=PASS_GUI_DXF_TO_NATIVE_FRW_REOPENED$' evidence/result.txt
-          test -s evidence/07_reopened_frw.png
+          test -s evidence/06_reopened_frw.png
 
       - uses: actions/upload-artifact@v4
         if: always()
