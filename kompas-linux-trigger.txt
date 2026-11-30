@@ -1,1 +1,1 @@
-7075975 direct STEP to native M3D test
+7075975 direct STEP to M3D test with GetFilter command
