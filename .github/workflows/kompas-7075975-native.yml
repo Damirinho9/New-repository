@@ -21,12 +21,26 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y wget ca-certificates gnupg binutils file unzip desktop-file-utils xvfb procps iproute2
           wget -qO /tmp/ascon-personal.sh https://repo.ascon.ru/personal/scripts/ascon-personal-deb.sh
-          sudo bash /tmp/ascon-personal.sh
+          cat /tmp/ascon-personal.sh
           wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
           sudo bash /tmp/ascon.sh
+          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable-manual.list
+          for suite in 1.8_x86-64 jammy noble focal bionic stable; do
+            url="https://repo.ascon.ru/personal/deb/dists/$suite/Release"
+            code=$(curl -L -s -o /tmp/release-$suite -w '%{http_code}' "$url" || true)
+            echo "PERSONAL_SUITE $suite HTTP $code"
+            if [ "$code" = "200" ]; then
+              echo "deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/personal/deb $suite main" | sudo tee /etc/apt/sources.list.d/ascon-personal-manual.list
+              break
+            fi
+          done
           sudo apt-get update
+          apt-cache policy ascon-kompas-study-v25 || true
+          apt-cache search ascon-kompas-study | tee /tmp/study-search.txt || true
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-study-v25 ascon-kompas-sdk-v25
           mkdir -p converter-probe
+          cp /tmp/ascon-personal.sh converter-probe/ascon-personal.sh
+          cp /tmp/study-search.txt converter-probe/study-search.txt || true
           dpkg -l 'ascon-kompas*' | tee converter-probe/installed.txt
 
       - name: Run Study and create native documents
