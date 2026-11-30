@@ -138,10 +138,11 @@ jobs:
             # Fallback through File menu: click "Файл", choose the second command "Открыть".
             xdotool mousemove --window "$MAIN" --sync 18 29
             xdotool click 1
-            sleep 1
-            xdotool key Down
-            xdotool key Down
-            xdotool key Return
+            sleep 2
+            import -display :99 -window root evidence/01a_file_menu.png
+            # Second item in the File menu is "Открыть".
+            xdotool mousemove --window "$MAIN" --sync 72 82
+            xdotool click 1
             sleep 3
             OPEN=$(xdotool getactivewindow)
             echo "OPEN_FALLBACK=$OPEN" | tee -a evidence/open-active.txt
