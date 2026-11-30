@@ -165,15 +165,33 @@ jobs:
           sleep 3
           import -display :99 -window root evidence/01_home.png
 
-          # EULA is no longer modal. Invoke the native Open command directly.
-          xdotool windowactivate "$MAIN" || true
-          xdotool windowfocus "$MAIN" || true
-          xdotool key --window "$MAIN" ctrl+o
-          sleep 3
-          OPEN=$(xdotool getactivewindow)
+          # Invoke Open. KOMPAS may show License Manager first; close it
+          # and keep/retry the original command until a real file dialog is active.
+          OPEN=""
+          for attempt in $(seq 1 4); do
+            xdotool windowactivate "$MAIN" || true
+            xdotool windowfocus "$MAIN" || true
+            xdotool key --window "$MAIN" ctrl+o
+            sleep 3
+            CAND=$(xdotool getactivewindow)
+            CTITLE=$(xdotool getwindowname "$CAND" 2>/dev/null || true)
+            echo "OPEN_ATTEMPT=$attempt WIN=$CAND TITLE=$CTITLE" | tee -a evidence/open-attempts.txt
+            if echo "$CTITLE" | grep -Eqi 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER'; then
+              xdotool windowfocus "$CAND" || true
+              xdotool key Escape || true
+              sleep 2
+              CAND=$(xdotool getactivewindow)
+              CTITLE=$(xdotool getwindowname "$CAND" 2>/dev/null || true)
+              echo "AFTER_LICENSE WIN=$CAND TITLE=$CTITLE" | tee -a evidence/open-attempts.txt
+            fi
+            if [ "$CAND" != "$MAIN" ] && ! echo "$CTITLE" | grep -Eqi 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER'; then
+              OPEN="$CAND"
+              break
+            fi
+          done
+          test -n "$OPEN"
           echo "OPEN=$OPEN" | tee evidence/open-window.txt
           xdotool getwindowname "$OPEN" | tee evidence/open-title.txt || true
-          test "$OPEN" != "$MAIN"
           import -display :99 -window root evidence/02_open_dialog.png
 
           # Navigate directly to the absolute DXF path.
@@ -204,14 +222,31 @@ jobs:
           import -display :99 -window root evidence/03_dxf_open.png
           xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee evidence/windows-after-open.txt || true
 
-          # Ctrl+S on imported DXF should produce a native KOMPAS save dialog.
-          xdotool windowfocus "$MAIN" || true
-          xdotool key ctrl+s
-          sleep 3
-          SAVE=$(xdotool getactivewindow)
+          # Ctrl+S. Dismiss License Manager if it appears, then retry once.
+          SAVE=""
+          for attempt in $(seq 1 3); do
+            xdotool windowfocus "$MAIN" || true
+            xdotool key --window "$MAIN" ctrl+s
+            sleep 3
+            CAND=$(xdotool getactivewindow)
+            CTITLE=$(xdotool getwindowname "$CAND" 2>/dev/null || true)
+            echo "SAVE_ATTEMPT=$attempt WIN=$CAND TITLE=$CTITLE" | tee -a evidence/save-attempts.txt
+            if echo "$CTITLE" | grep -Eqi 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER'; then
+              xdotool windowfocus "$CAND" || true
+              xdotool key Escape || true
+              sleep 2
+              CAND=$(xdotool getactivewindow)
+              CTITLE=$(xdotool getwindowname "$CAND" 2>/dev/null || true)
+              echo "AFTER_LICENSE WIN=$CAND TITLE=$CTITLE" | tee -a evidence/save-attempts.txt
+            fi
+            if [ "$CAND" != "$MAIN" ] && ! echo "$CTITLE" | grep -Eqi 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER'; then
+              SAVE="$CAND"
+              break
+            fi
+          done
+          test -n "$SAVE"
           echo "SAVE=$SAVE" | tee evidence/save-window.txt
           xdotool getwindowname "$SAVE" | tee evidence/save-title.txt || true
-          test "$SAVE" != "$MAIN"
           import -display :99 -window root evidence/04_save_dialog.png
 
           # Use an ASCII filename. The verified native file is renamed afterwards.
@@ -238,15 +273,27 @@ jobs:
           sha256sum native_out/mechanism.frw | tee evidence/sha256.txt
           cp native_out/mechanism.frw "native_out/01_Кинематический_механизм.frw"
 
-          # Reopen the exact native file.
+          # Reopen the exact native file, again dismissing License Manager.
           xdotool windowfocus "$MAIN" || true
           xdotool key --window "$MAIN" ctrl+w || true
           sleep 3
-          xdotool windowfocus "$MAIN" || true
-          xdotool key --window "$MAIN" ctrl+o
-          sleep 3
-          OPEN2=$(xdotool getactivewindow)
-          test "$OPEN2" != "$MAIN"
+          OPEN2=""
+          for attempt in $(seq 1 3); do
+            xdotool windowfocus "$MAIN" || true
+            xdotool key --window "$MAIN" ctrl+o
+            sleep 3
+            CAND=$(xdotool getactivewindow)
+            CTITLE=$(xdotool getwindowname "$CAND" 2>/dev/null || true)
+            if echo "$CTITLE" | grep -Eqi 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER'; then
+              xdotool windowfocus "$CAND" || true
+              xdotool key Escape || true
+              sleep 2
+              CAND=$(xdotool getactivewindow)
+              CTITLE=$(xdotool getwindowname "$CAND" 2>/dev/null || true)
+            fi
+            if [ "$CAND" != "$MAIN" ]; then OPEN2="$CAND"; break; fi
+          done
+          test -n "$OPEN2"
           printf '%s' "$GITHUB_WORKSPACE/native_out/mechanism.frw" | xclip -selection clipboard
           xdotool windowfocus "$OPEN2" || true
           xdotool key ctrl+l || true
