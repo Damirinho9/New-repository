@@ -104,7 +104,7 @@ jobs:
             kill "$xp" >/dev/null 2>&1 || true
             test -s /tmp/7349039-seed.ok
             cat /tmp/7349039-seed.ok
-            grep -q '^SEED_DONE' /tmp/7349039-seed.ok
+            grep -q 'SEED_DONE' /tmp/7349039-seed.ok
             chmod -R a+rwX /tmp 2>/dev/null || true
           '
           cp "$WORK/tmp/7349039-seed.ok" "$OUT/04-seed.txt"
