@@ -125,6 +125,10 @@ for report, fields in report_specs.items():
         "-OutputPath", src / "Reports" / report / "Templates" / template / "Ext" / "Template.xml",
     )
 
+# Compile the five application roles after all referenced metadata exists.
+for role_path in sorted((project / "roles").glob("*.json")):
+    run_role(role_path)
+
 data = json.loads((project / "test-data.json").read_text(encoding="utf-8"))
 
 def q(value):
