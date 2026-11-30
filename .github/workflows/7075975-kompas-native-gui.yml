@@ -115,12 +115,225 @@ jobs:
             [ -n "$EULA" ] && break
           done
           if [ -n "$EULA" ]; then
-            eval "$(xdotool getwindowgeometry --shell "$EULA")"
-            xdotool windowfocus --sync "$EULA"
-            xdotool mousemove --sync $((X + WIDTH*65/100)) $((Y + HEIGHT - 42))
-            xdotool click 1
-            sleep 3
+            for k in $(seq 1 8); do
+              CUR=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ
+          xdotool windowfocus --sync "$MAIN"
+          xdotool key F5 || true
+          sleep 2
+          import -display :99 -window root native_gui/evidence/01_home.png
+
+          # Open DXF through the native file dialog.
+          xdotool key ctrl+o
+          sleep 3
+          import -display :99 -window root native_gui/evidence/02_open_dialog.png
+          OPEN=$(xdotool search --onlyvisible --name 'Открыть|Open' 2>/dev/null | tail -1 || true)
+          echo "OPEN=$OPEN" | tee native_gui/evidence/open-window.txt
+          [ -n "$OPEN" ] && xdotool windowfocus --sync "$OPEN" || true
+          DXF="$(pwd)/native_gui/mechanism.dxf"
+          printf '%s' "$DXF" | xclip -selection clipboard
+          # QFileDialog filename field location in the verified 1920x1080 GUI.
+          xdotool mousemove --sync 890 706
+          xdotool click 1
+          xdotool key ctrl+a
+          xdotool key ctrl+v
+          sleep 1
+          xdotool key Return
+          sleep 7
+
+          # Accept default DXF import parameters if a modal importer is present.
+          xdotool key Return || true
+          sleep 7
+          LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+          if [ -n "$LIC" ]; then
+            xdotool windowfocus --sync "$LIC"
+            xdotool key Escape || true
+            sleep 2
           fi
+          xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee native_gui/evidence/windows-after-open.txt || true
+          import -display :99 -window root native_gui/evidence/03_after_dxf_open.png
+
+          # Save As a native fragment.
+          OUT="$(pwd)/native_gui/out/01_Кинематический_механизм.frw"
+          xdotool windowfocus --sync "$MAIN"
+          xdotool key ctrl+shift+s || true
+          sleep 3
+          import -display :99 -window root native_gui/evidence/04_save_as_dialog.png
+          SAVE=$(xdotool search --onlyvisible --name 'Укажите имя файла для записи|Сохранить|Save' 2>/dev/null | tail -1 || true)
+          echo "SAVE=$SAVE" | tee native_gui/evidence/save-window.txt
+          [ -n "$SAVE" ] && xdotool windowfocus --sync "$SAVE" || true
+          printf '%s' "$OUT" | xclip -selection clipboard
+          xdotool mousemove --sync 900 707
+          xdotool click 1
+          xdotool key ctrl+a
+          xdotool key ctrl+v
+          sleep 1
+          xdotool key Return
+          sleep 7
+          LIC2=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+          echo "LICENSE_AFTER_SAVE=$LIC2" | tee native_gui/evidence/license-after-save.txt
+          if [ -n "$LIC2" ]; then
+            xdotool windowfocus --sync "$LIC2"
+            xdotool key Escape || true
+            sleep 2
+          fi
+          import -display :99 -window root native_gui/evidence/05_after_save.png
+          xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee native_gui/evidence/windows-after-save.txt || true
+
+          if [ -s "$OUT" ]; then
+            echo "FRW_WRITTEN=YES" | tee native_gui/evidence/result.txt
+            file "$OUT" | tee native_gui/evidence/file-type.txt
+            sha256sum "$OUT" | tee native_gui/evidence/sha256.txt
+            unzip -t "$OUT" | tee native_gui/evidence/unzip-test.txt || true
+
+            # Close and reopen the exact native file using full GUI.
+            xdotool windowfocus --sync "$MAIN"
+            xdotool key ctrl+w || true
+            sleep 2
+            xdotool key ctrl+o
+            sleep 2
+            REOPEN=$(xdotool search --onlyvisible --name 'Открыть|Open' 2>/dev/null | tail -1 || true)
+            [ -n "$REOPEN" ] && xdotool windowfocus --sync "$REOPEN" || true
+            printf '%s' "$OUT" | xclip -selection clipboard
+            xdotool mousemove --sync 890 706
+            xdotool click 1
+            xdotool key ctrl+a
+            xdotool key ctrl+v
+            xdotool key Return
+            sleep 7
+            LIC3=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+            if [ -n "$LIC3" ]; then xdotool windowfocus --sync "$LIC3"; xdotool key Escape || true; sleep 2; fi
+            import -display :99 -window root native_gui/evidence/06_reopened_frw.png
+            echo "REOPEN_ATTEMPTED=YES" >> native_gui/evidence/result.txt
+          else
+            echo "FRW_WRITTEN=NO" | tee native_gui/evidence/result.txt
+            exit 41
+          fi
+
+      - name: Upload FRW and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7075975-native-frw
+          path: |
+            native_gui/out/**
+            native_gui/evidence/**
+            native_gui/mechanism.dxf
+          if-no-files-found: error
+ 2>/dev/null | tail -1 || true)
+              [ -z "$CUR" ] && break
+              xdotool windowactivate --sync "$CUR" || true
+              xdotool windowfocus --sync "$CUR" || true
+              xdotool mousemove --window "$CUR" --sync 325 608
+              xdotool click 1
+              sleep 1
+            done
+          fi
+          EULA_AFTER=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ
+          xdotool windowfocus --sync "$MAIN"
+          xdotool key F5 || true
+          sleep 2
+          import -display :99 -window root native_gui/evidence/01_home.png
+
+          # Open DXF through the native file dialog.
+          xdotool key ctrl+o
+          sleep 3
+          import -display :99 -window root native_gui/evidence/02_open_dialog.png
+          OPEN=$(xdotool search --onlyvisible --name 'Открыть|Open' 2>/dev/null | tail -1 || true)
+          echo "OPEN=$OPEN" | tee native_gui/evidence/open-window.txt
+          [ -n "$OPEN" ] && xdotool windowfocus --sync "$OPEN" || true
+          DXF="$(pwd)/native_gui/mechanism.dxf"
+          printf '%s' "$DXF" | xclip -selection clipboard
+          # QFileDialog filename field location in the verified 1920x1080 GUI.
+          xdotool mousemove --sync 890 706
+          xdotool click 1
+          xdotool key ctrl+a
+          xdotool key ctrl+v
+          sleep 1
+          xdotool key Return
+          sleep 7
+
+          # Accept default DXF import parameters if a modal importer is present.
+          xdotool key Return || true
+          sleep 7
+          LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+          if [ -n "$LIC" ]; then
+            xdotool windowfocus --sync "$LIC"
+            xdotool key Escape || true
+            sleep 2
+          fi
+          xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee native_gui/evidence/windows-after-open.txt || true
+          import -display :99 -window root native_gui/evidence/03_after_dxf_open.png
+
+          # Save As a native fragment.
+          OUT="$(pwd)/native_gui/out/01_Кинематический_механизм.frw"
+          xdotool windowfocus --sync "$MAIN"
+          xdotool key ctrl+shift+s || true
+          sleep 3
+          import -display :99 -window root native_gui/evidence/04_save_as_dialog.png
+          SAVE=$(xdotool search --onlyvisible --name 'Укажите имя файла для записи|Сохранить|Save' 2>/dev/null | tail -1 || true)
+          echo "SAVE=$SAVE" | tee native_gui/evidence/save-window.txt
+          [ -n "$SAVE" ] && xdotool windowfocus --sync "$SAVE" || true
+          printf '%s' "$OUT" | xclip -selection clipboard
+          xdotool mousemove --sync 900 707
+          xdotool click 1
+          xdotool key ctrl+a
+          xdotool key ctrl+v
+          sleep 1
+          xdotool key Return
+          sleep 7
+          LIC2=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+          echo "LICENSE_AFTER_SAVE=$LIC2" | tee native_gui/evidence/license-after-save.txt
+          if [ -n "$LIC2" ]; then
+            xdotool windowfocus --sync "$LIC2"
+            xdotool key Escape || true
+            sleep 2
+          fi
+          import -display :99 -window root native_gui/evidence/05_after_save.png
+          xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee native_gui/evidence/windows-after-save.txt || true
+
+          if [ -s "$OUT" ]; then
+            echo "FRW_WRITTEN=YES" | tee native_gui/evidence/result.txt
+            file "$OUT" | tee native_gui/evidence/file-type.txt
+            sha256sum "$OUT" | tee native_gui/evidence/sha256.txt
+            unzip -t "$OUT" | tee native_gui/evidence/unzip-test.txt || true
+
+            # Close and reopen the exact native file using full GUI.
+            xdotool windowfocus --sync "$MAIN"
+            xdotool key ctrl+w || true
+            sleep 2
+            xdotool key ctrl+o
+            sleep 2
+            REOPEN=$(xdotool search --onlyvisible --name 'Открыть|Open' 2>/dev/null | tail -1 || true)
+            [ -n "$REOPEN" ] && xdotool windowfocus --sync "$REOPEN" || true
+            printf '%s' "$OUT" | xclip -selection clipboard
+            xdotool mousemove --sync 890 706
+            xdotool click 1
+            xdotool key ctrl+a
+            xdotool key ctrl+v
+            xdotool key Return
+            sleep 7
+            LIC3=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+            if [ -n "$LIC3" ]; then xdotool windowfocus --sync "$LIC3"; xdotool key Escape || true; sleep 2; fi
+            import -display :99 -window root native_gui/evidence/06_reopened_frw.png
+            echo "REOPEN_ATTEMPTED=YES" >> native_gui/evidence/result.txt
+          else
+            echo "FRW_WRITTEN=NO" | tee native_gui/evidence/result.txt
+            exit 41
+          fi
+
+      - name: Upload FRW and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7075975-native-frw
+          path: |
+            native_gui/out/**
+            native_gui/evidence/**
+            native_gui/mechanism.dxf
+          if-no-files-found: error
+ 2>/dev/null | tail -1 || true)
+          echo "EULA_AFTER=$EULA_AFTER" | tee native_gui/evidence/eula-after.txt
+          test -z "$EULA_AFTER"
 
           xdotool windowactivate --sync "$MAIN"
           xdotool windowfocus --sync "$MAIN"
