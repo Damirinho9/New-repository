@@ -51,6 +51,26 @@ jobs:
             grep -q kKompas sockets.txt && break
           done
           grep -q kKompas sockets.txt || { cat kompas.err; exit 3; }
+          python3 - <<'PY' | tee primer.log
+          import pathlib, ksapi
+          from constants import constants as c
+          app=ksapi.GetKompas()
+          print("PRIMER_APP",app.GetApplicationName(True),app.GetBuildNumber())
+          docs=app.GetDocuments()
+          doc=docs.Add(c.ksDocumentFragment,True)
+          print("PRIMER_DOC",doc)
+          if doc is None:
+              raise SystemExit("primer fragment creation failed")
+          d2=ksapi.IKompasDocument2D(doc)
+          view=d2.GetViewsAndLayersManager().GetViews().GetActiveView()
+          dc=ksapi.IDrawingContainer(view)
+          seg=dc.GetLineSegments().Add()
+          seg.SetX1(0.0);seg.SetY1(0.0);seg.SetX2(10.0);seg.SetY2(0.0);seg.SetStyle(c.ksCSNormal)
+          if not seg.Update(): raise SystemExit("primer line failed")
+          p=pathlib.Path("native-out/primer.frw").resolve()
+          if not doc.SaveAs(str(p)): raise SystemExit("primer save failed")
+          print("PRIMER_PASS",p.stat().st_size,p.read_bytes()[:4])
+          PY
           python3 native7075975/build_native.py | tee native-builder.log
           kill "$WRAPPER_PID" 2>/dev/null || true
           find native-out -maxdepth 1 -type f -printf '%f %s\n' | sort | tee native-files.txt
