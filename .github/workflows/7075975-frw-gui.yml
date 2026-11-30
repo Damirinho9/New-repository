@@ -128,14 +128,27 @@ jobs:
           import -display :99 -window root evidence/01_home.png
 
           # Open DXF through the real GUI.
+          xdotool windowfocus --sync "$MAIN"
           xdotool key ctrl+o
-          OPEN=""
-          for i in $(seq 1 30); do
+          sleep 3
+          OPEN=$(xdotool getactivewindow)
+          echo "OPEN_ACTIVE=$OPEN" | tee evidence/open-active.txt
+          xdotool getwindowname "$OPEN" | tee evidence/open-title.txt || true
+          if [ "$OPEN" = "$MAIN" ]; then
+            # Fallback through File menu: click "Файл", choose the second command "Открыть".
+            xdotool mousemove --window "$MAIN" --sync 18 12
+            xdotool click 1
             sleep 1
-            OPEN=$(xdotool search --onlyvisible --name 'Открыть|Выберите.*файл|Open' 2>/dev/null | tail -1 || true)
-            [ -n "$OPEN" ] && break
-          done
-          test -n "$OPEN"
+            xdotool key Down
+            xdotool key Down
+            xdotool key Return
+            sleep 3
+            OPEN=$(xdotool getactivewindow)
+            echo "OPEN_FALLBACK=$OPEN" | tee -a evidence/open-active.txt
+            xdotool getwindowname "$OPEN" | tee -a evidence/open-title.txt || true
+          fi
+          test "$OPEN" != "$MAIN"
+          import -display :99 -window root evidence/01b_open_dialog.png
           eval "$(xdotool getwindowgeometry --shell "$OPEN")"
           printf '%s' "$GITHUB_WORKSPACE/native_input/mechanism.dxf" | xclip -selection clipboard
           xdotool windowfocus --sync "$OPEN"
@@ -167,14 +180,12 @@ jobs:
 
           # Save As native FRW.
           xdotool windowfocus --sync "$MAIN"
-          xdotool key ctrl+shift+s
-          SAVE=""
-          for i in $(seq 1 30); do
-            sleep 1
-            SAVE=$(xdotool search --onlyvisible --name 'Укажите имя файла для записи|Сохранить как|Save As' 2>/dev/null | tail -1 || true)
-            [ -n "$SAVE" ] && break
-          done
-          test -n "$SAVE"
+          xdotool key ctrl+s
+          sleep 3
+          SAVE=$(xdotool getactivewindow)
+          echo "SAVE_ACTIVE=$SAVE" | tee evidence/save-active.txt
+          xdotool getwindowname "$SAVE" | tee evidence/save-title.txt || true
+          test "$SAVE" != "$MAIN"
           eval "$(xdotool getwindowgeometry --shell "$SAVE")"
           printf '%s' "$GITHUB_WORKSPACE/native_out/01_Кинематический_механизм.frw" | xclip -selection clipboard
           xdotool windowfocus --sync "$SAVE"
@@ -208,13 +219,11 @@ jobs:
           xdotool key ctrl+w || true
           sleep 3
           xdotool key ctrl+o
-          OPEN2=""
-          for i in $(seq 1 30); do
-            sleep 1
-            OPEN2=$(xdotool search --onlyvisible --name 'Открыть|Выберите.*файл|Open' 2>/dev/null | tail -1 || true)
-            [ -n "$OPEN2" ] && break
-          done
-          test -n "$OPEN2"
+          sleep 3
+          OPEN2=$(xdotool getactivewindow)
+          echo "REOPEN_ACTIVE=$OPEN2" | tee evidence/reopen-active.txt
+          xdotool getwindowname "$OPEN2" | tee evidence/reopen-title.txt || true
+          test "$OPEN2" != "$MAIN"
           eval "$(xdotool getwindowgeometry --shell "$OPEN2")"
           printf '%s' "$GITHUB_WORKSPACE/native_out/01_Кинематический_механизм.frw" | xclip -selection clipboard
           xdotool windowfocus --sync "$OPEN2"
