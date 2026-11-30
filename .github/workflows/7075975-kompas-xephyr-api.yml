@@ -84,7 +84,7 @@ jobs:
           echo "EULA_AFTER=$EULA_AFTER" | tee xorg_api/evidence/eula-after.txt
           import -display :5 -window root xorg_api/evidence/01_after_eula.png || true
 
-          for i in $(seq 1 75); do
+          for i in $(seq 1 30); do
             ss -ltnp >xorg_api/evidence/sockets.txt || true
             grep -qE 'kKompas|kompas' xorg_api/evidence/sockets.txt && break || true
             LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
@@ -100,7 +100,7 @@ jobs:
           import -display :5 -window root xorg_api/evidence/02_before_api.png || true
 
           export PYTHONPATH=/opt/ascon/kompas3d-v25/Bin
-          timeout 120 python3 native7075975/xorg_api_frw.py | tee xorg_api/evidence/api.log
+          timeout 30 python3 native7075975/xorg_api_frw.py | tee xorg_api/evidence/api.log
 
           test -s xorg_api/out/01_Кинематический_механизм.frw
           grep -q '^RESULT=PASS_NATIVE_FRW$' xorg_api/evidence/api.log
