@@ -7,75 +7,91 @@ on:
       - 'kompas-linux-trigger.txt'
 
 jobs:
-  c3d-runtime:
+  c3d-step:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Install official C3D Web Service
+
+      - name: Install and start official C3D Web Service
         shell: bash
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y wget ca-certificates gnupg curl jq net-tools
+          sudo apt-get install -y wget ca-certificates gnupg curl jq net-tools file
           wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
           sudo bash /tmp/ascon.sh || true
           echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends c3dwebservice
-          mkdir -p c3d-runtime input
+          mkdir -p c3d-step input /tmp/c3d-cache /tmp/c3d-models
           cat native7075975/workpiece.step.b64.* | tr -d '\r\n' | base64 -d > input/workpiece.step
-          sha256sum input/workpiece.step | tee c3d-runtime/input-sha256.txt
 
-      - name: Probe CLI and plugin without license variables
-        shell: bash
-        continue-on-error: true
-        run: |
-          set +e
+          cat >/tmp/c3d-config.json <<'JSON'
           {
-            echo '=== VERSION ==='; c3dservice --version
-            echo '=== SHOW PLUGINS HELP ==='; c3dservice show-plugins --help
-            echo '=== SHOW PLUGINS ==='; c3dservice show-plugins
-            echo '=== BUILD CACHE HELP ==='; c3dservice build-cache --help
-            echo '=== RUN HELP ==='; c3dservice run --help
-          } > c3d-runtime/cli.txt 2>&1
-
-          mkdir -p /models /var/lib/c3dservice/cache 2>/dev/null || true
-          cp input/workpiece.step /models/workpiece.step
-          {
-            echo '=== BUILD CACHE ATTEMPTS ==='
-            c3dservice build-cache /models/workpiece.step
-            echo "RC1=$?"
-            c3dservice build-cache --file /models/workpiece.step
-            echo "RC2=$?"
-            c3dservice build-cache -f /models/workpiece.step
-            echo "RC3=$?"
-          } > c3d-runtime/build-cache.txt 2>&1
-
-      - name: Start service and inspect OpenAPI
-        shell: bash
-        continue-on-error: true
-        run: |
-          set +e
-          unset LICENSE_KEY LICENSE_SIGN WEB_KEY WEB_SIGN
-          c3dservice run >c3d-runtime/service.out 2>c3d-runtime/service.err &
-          PID=$!
-          echo "$PID" > c3d-runtime/pid.txt
+            "Connection":{"Host":"127.0.0.1","Port":"12345","CORS":[],"TLS":{"KeyPath":"","CertPath":""},"AuthHeader":""},
+            "Api":{"Host":"127.0.0.1","Port":"12344"},
+            "Plugins":[
+              {"LibPath":"/opt/c3d/gfx/plugins/c3dimport","Attrs":[
+                {"Key":"signature","Value":""},{"Key":"key","Value":""},{"Key":"visual_sag","Value":"1.00"}
+              ],"Extensions":["c3d","stp","obj","jt"]}
+            ],
+            "Cache":{"Directory":"/tmp/c3d-cache","GeometryDirectoryLevels":2},
+            "LocalStoreDir":"/tmp/c3d-models",
+            "DemoModels":[],
+            "License":{"Key":"","Sign":""}
+          }
+          JSON
+          cp input/workpiece.step /tmp/c3d-models/workpiece.step
+          c3dservice run --config /tmp/c3d-config.json >c3d-step/service.out 2>c3d-step/service.err &
+          echo $! >c3d-step/pid.txt
           for i in $(seq 1 20); do
             sleep 1
-            ss -ltnp > c3d-runtime/sockets.txt 2>&1
-            if grep -Eq ':12344|:12345' c3d-runtime/sockets.txt; then break; fi
+            curl -fsS http://127.0.0.1:12344/v1/monitor/status >/dev/null && break || true
           done
-          for url in             http://127.0.0.1:12344/swagger.json             http://127.0.0.1:12344/swagger.yaml             http://127.0.0.1:12344/swagger-ui/             http://127.0.0.1:12344/             http://127.0.0.1:12345/; do
-            echo "===== $url =====" >> c3d-runtime/http.txt
-            curl -i --max-time 5 "$url" >> c3d-runtime/http.txt 2>&1
+          curl -sS -i http://127.0.0.1:12344/v1/service/info | tee c3d-step/service-info.txt
+
+      - name: Submit real STEP by local store and base64
+        shell: bash
+        continue-on-error: true
+        run: |
+          set +e
+          echo '=== build-cache local file ===' | tee c3d-step/actions.txt
+          c3dservice build-cache --config /tmp/c3d-config.json --file workpiece.step >>c3d-step/actions.txt 2>&1
+          echo "BUILD_CACHE_RC=$?" >>c3d-step/actions.txt
+
+          B64=$(base64 -w0 input/workpiece.step)
+          for builder in stp step c3d c3dimport; do
+            echo "=== POST builder=$builder ===" >>c3d-step/actions.txt
+            BODY=$(jq -n --arg b "$builder" --arg f "$B64" '{builder:$b,fileContent:$f}')
+            RESP=$(curl -sS -w '\nHTTP=%{http_code}\n' -H 'Content-Type: application/json' -d "$BODY" http://127.0.0.1:12344/v1/cache/geometry)
+            echo "$RESP" >>c3d-step/actions.txt
           done
+
+          sleep 3
+          echo '=== cache tree ===' >c3d-step/cache-tree.txt
+          find /tmp/c3d-cache -type f -printf '%p %s\n' | sort >>c3d-step/cache-tree.txt || true
+          echo '=== model tree ===' >c3d-step/model-tree.txt
+          find /tmp/c3d-models -type f -printf '%p %s\n' | sort >>c3d-step/model-tree.txt || true
+
+          mkdir -p c3d-step/cache-copy
+          cp -a /tmp/c3d-cache/. c3d-step/cache-copy/ 2>/dev/null || true
+          {
+            find /tmp/c3d-cache -type f -print0 2>/dev/null | while IFS= read -r -d '' p; do
+              echo "===== $p ====="
+              file "$p" || true
+              xxd -l 64 "$p" || true
+              strings -a "$p" | head -100 || true
+            done
+          } > c3d-step/cache-inspect.txt
+
+          PID=$(cat c3d-step/pid.txt)
           kill "$PID" 2>/dev/null || true
 
-      - name: Upload runtime probe
+      - name: Upload C3D STEP evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: 7075975-c3d-runtime
-          path: c3d-runtime/
+          name: 7075975-c3d-step
+          path: c3d-step/
           if-no-files-found: error
