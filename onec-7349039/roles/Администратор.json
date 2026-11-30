@@ -1,0 +1,29 @@
+{
+  "name": "Администратор",
+  "synonym": "Администратор",
+  "objects": [
+    "Configuration.VistellТоварныеЗапасы: ThinClient, Output, SaveUserData",
+    "Catalog.КатегорииНоменклатуры: @view",
+    "Catalog.ЕдиницыИзмерения: @view",
+    "Catalog.Поставщики: @edit",
+    "Catalog.Сотрудники: @view",
+    "Catalog.Склады: @view",
+    "Catalog.Номенклатура: @view",
+    "InformationRegister.НормативыЗапасов: @view",
+    "AccumulationRegister.ОстаткиМатериалов: @view",
+    "Report.ОстаткиМатериалов: @view",
+    "Report.МатериалыНижеМинимальногоЗапаса: @view",
+    "Report.ДвижениеМатериалов: @view",
+    "Report.РасходМатериалов: @view",
+    "Report.ПоставкиИРасхождения: @view",
+    "Report.НеисполненныеЗаказы: @view",
+    "Report.ДинамикаРасхода: @view",
+    "Report.РекомендуемыеЗакупки: @view",
+    "Document.ЗаявкаНаМатериалы: @edit",
+    "Document.ЗаказПоставщику: @edit",
+    "Document.ПоступлениеМатериалов: @edit",
+    "Document.РасходМатериалов: @edit",
+    "Document.КорректировкаОстатков: @view",
+    "Document.ВводНачальныхОстатков: @view"
+  ]
+}

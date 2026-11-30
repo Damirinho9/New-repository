@@ -14,6 +14,16 @@ def run(skill, script, *args):
     subprocess.run(cmd, check=True)
 
 
+def run_role(definition):
+    cmd = [
+        "pwsh", "-NoProfile", "-File",
+        str(skills / "role-compile" / "scripts" / "role-compile.ps1"),
+        "-JsonPath", str(definition),
+        "-OutputDir", str(src),
+    ]
+    subprocess.run(cmd, check=True)
+
+
 def dump(name, data):
     p = src.parent / name
     p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")

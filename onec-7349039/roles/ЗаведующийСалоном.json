@@ -1,0 +1,33 @@
+{
+  "name": "ЗаведующийСалоном",
+  "synonym": "Заведующий салоном",
+  "objects": [
+    "Configuration.VistellТоварныеЗапасы: ThinClient, Output, SaveUserData",
+    "Catalog.КатегорииНоменклатуры: @edit",
+    "Catalog.ЕдиницыИзмерения: @edit",
+    "Catalog.Поставщики: @edit",
+    "Catalog.Сотрудники: @edit",
+    "Catalog.Склады: @edit",
+    "Catalog.Номенклатура: @edit",
+    "Constant.НаименованиеОрганизации: @edit",
+    "Constant.ОсновнойСклад: @edit",
+    "Constant.КонтактныеДанные: @edit",
+    "Constant.КонтрольОтрицательныхОстатков: @edit",
+    "InformationRegister.НормативыЗапасов: @edit",
+    "AccumulationRegister.ОстаткиМатериалов: @view",
+    "Document.ЗаявкаНаМатериалы: @edit",
+    "Document.ЗаказПоставщику: @edit",
+    "Document.ПоступлениеМатериалов: @edit",
+    "Document.РасходМатериалов: @edit",
+    "Document.КорректировкаОстатков: @edit",
+    "Document.ВводНачальныхОстатков: @edit",
+    "Report.ОстаткиМатериалов: @view",
+    "Report.МатериалыНижеМинимальногоЗапаса: @view",
+    "Report.ДвижениеМатериалов: @view",
+    "Report.РасходМатериалов: @view",
+    "Report.ПоставкиИРасхождения: @view",
+    "Report.НеисполненныеЗаказы: @view",
+    "Report.ДинамикаРасхода: @view",
+    "Report.РекомендуемыеЗакупки: @view"
+  ]
+}

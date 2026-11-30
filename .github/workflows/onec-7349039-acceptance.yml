@@ -22,7 +22,7 @@ jobs:
           tools="$RUNNER_TEMP/cc-1c-skills"
           git clone --quiet https://github.com/Nikolay-Shirokov/cc-1c-skills.git "$tools"
           git -C "$tools" checkout --quiet 4fc37e1f992057847228a69837337bd3c141c059
-          python -m pip install -q lxml
+          python -m pip install -q lxml pillow
           src="$RUNNER_TEMP/vistell-xml"
           python onec-7349039/generate.py "$tools" "$src"
           echo "SRC=$src" >> "$GITHUB_ENV"
@@ -35,6 +35,10 @@ jobs:
           for f in             Catalogs/Номенклатура.xml Catalogs/Поставщики.xml Catalogs/Сотрудники.xml Catalogs/Склады.xml             InformationRegisters/НормативыЗапасов.xml AccumulationRegisters/ОстаткиМатериалов.xml             Documents/ВводНачальныхОстатков.xml Documents/ПоступлениеМатериалов.xml             Documents/РасходМатериалов.xml Documents/КорректировкаОстатков.xml             Reports/ОстаткиМатериалов.xml Reports/МатериалыНижеМинимальногоЗапаса.xml Reports/РекомендуемыеЗакупки.xml; do
             test -s "$SRC/$f" || { echo "STATIC_MISSING=$f"; exit 1; }
           done
+          for r in Мастер Администратор ЗаведующийСалоном Бухгалтер СистемныйАдминистратор; do
+            test -s "$SRC/Roles/$r.xml" || { echo "ROLE_METADATA_MISSING=$r"; exit 1; }
+            test -s "$SRC/Roles/$r/Ext/Rights.xml" || { echo "ROLE_RIGHTS_MISSING=$r"; exit 1; }
+          done
           python - <<'PY'
           import os
           from pathlib import Path
@@ -44,6 +48,7 @@ jobs:
           for p in files:
               etree.parse(str(p))
           print(f'STATIC_XML_VALID=PASS;FILES={len(files)}')
+          print('ROLES=PASS;COUNT=5')
           PY
 
       - name: Pull native 1C platform images
@@ -165,7 +170,14 @@ jobs:
               chmod -R a+rwX /tmp 2>/dev/null || true
             "
             cp "$WORK/tmp/$file" "$OUT/screenshots/$file"
+            cp "$WORK/tmp/$param.log" "$OUT/screenshots/$param.log" 2>/dev/null || true
             test -s "$OUT/screenshots/$file"
+            docker exec vistell-ibsrv /opt/1cv8/x86_64/8.3.27.1508/ibcmd --pid=1 session list > "$OUT/screenshots/sessions-$param.txt" 2>&1 || true
+            while read -r sid; do
+              [ -n "$sid" ] || continue
+              docker exec vistell-ibsrv /opt/1cv8/x86_64/8.3.27.1508/ibcmd --pid=1 session terminate --session="$sid" >> "$OUT/screenshots/session-terminate-$param.txt" 2>&1 || true
+            done < <(sed -nE 's/^[[:space:]]*session[[:space:]]*:[[:space:]]*([^[:space:]]+).*$/\1/p' "$OUT/screenshots/sessions-$param.txt")
+            sleep 2
           }
           capture_one shot-main 01-main.png 97 14
           capture_one shot-nomenclature 02-nomenclature.png 96 16
@@ -179,6 +191,24 @@ jobs:
           capture_one shot-purchase-report 10-purchase-report.png 88 18
           file "$OUT/screenshots/"*.png | tee "$OUT/evidence-images.txt"
           test "$(find "$OUT/screenshots" -maxdepth 1 -name '*.png' | wc -l)" -eq 10
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from PIL import Image, ImageStat
+          root=Path(os.environ["OUT"])/"screenshots"
+          bad=[]
+          for p in sorted(root.glob("*.png")):
+              im=Image.open(p).convert("L")
+              stat=ImageStat.Stat(im)
+              mean=stat.mean[0]
+              lo,hi=im.getextrema()
+              if hi < 80 or mean < 5:
+                  bad.append((p.name,mean,lo,hi))
+              print(f"SCREEN={p.name};MEAN={mean:.2f};RANGE={lo}-{hi}")
+          if bad:
+              raise SystemExit(f"BLACK_OR_EMPTY_SCREENSHOTS={bad}")
+          print("GUI_NONBLACK_VALIDATION=PASS")
+          PY
           echo "GUI_SCREENSHOTS=PASS" | sudo tee -a "$OUT/native-status.txt" >/dev/null
 
       - name: Dump CF and DT, then restore DT
