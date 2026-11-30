@@ -165,18 +165,21 @@ jobs:
           sleep 3
           import -display :99 -window root evidence/01_home.png
 
-          # Invoke Open. KOMPAS may show License Manager first; close it
-          # and keep/retry the original command until a real file dialog is active.
+          # Click the exact "Открыть..." link on the Start page.
+          # Coordinate is taken from the actual 1920x1080 screenshot.
           OPEN=""
-          for attempt in $(seq 1 4); do
+          for attempt in $(seq 1 8); do
             xdotool windowactivate "$MAIN" || true
             xdotool windowfocus "$MAIN" || true
-            xdotool key --window "$MAIN" ctrl+o
+            xdotool mousemove --window "$MAIN" 60 85
+            xdotool click 1
             sleep 3
             CAND=$(xdotool getactivewindow)
             CTITLE=$(xdotool getwindowname "$CAND" 2>/dev/null || true)
             echo "OPEN_ATTEMPT=$attempt WIN=$CAND TITLE=$CTITLE" | tee -a evidence/open-attempts.txt
+
             if echo "$CTITLE" | grep -Eqi 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER'; then
+              import -display :99 -window root "evidence/open_license_$attempt.png" || true
               xdotool windowfocus "$CAND" || true
               xdotool key Escape || true
               sleep 2
@@ -184,6 +187,7 @@ jobs:
               CTITLE=$(xdotool getwindowname "$CAND" 2>/dev/null || true)
               echo "AFTER_LICENSE WIN=$CAND TITLE=$CTITLE" | tee -a evidence/open-attempts.txt
             fi
+
             if [ "$CAND" != "$MAIN" ] && ! echo "$CTITLE" | grep -Eqi 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER'; then
               OPEN="$CAND"
               break
