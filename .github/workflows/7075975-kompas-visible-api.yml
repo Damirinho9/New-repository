@@ -50,11 +50,11 @@ jobs:
               sleep 1
               EULA=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
               if [ -n "$EULA" ]; then
-                eval "$(xdotool getwindowgeometry --shell "$EULA")"
-                xdotool windowfocus --sync "$EULA"
-                xdotool mousemove --sync $((X + WIDTH*65/100)) $((Y + HEIGHT - 42))
+                xdotool windowactivate --sync "$EULA" || true
+                xdotool windowfocus --sync "$EULA" || true
+                xdotool mousemove --window "$EULA" --sync 325 608
                 xdotool click 1
-                echo "EULA_ACCEPTED=1" >> visible_api/evidence/helper.log
+                echo "EULA_CLICKED=$EULA" >> visible_api/evidence/helper.log
               fi
               LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
               if [ -n "$LIC" ]; then
