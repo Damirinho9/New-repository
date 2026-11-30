@@ -38,43 +38,11 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           p=Path("native_input/mechanism.dxf")
-          p.write_text("""0
-SECTION
-2
-ENTITIES
-0
-LINE
-8
-MECH
-10
-0
-20
-0
-30
-0
-11
-100
-21
-50
-31
-0
-0
-CIRCLE
-8
-MECH
-10
-20
-20
-20
-30
-0
-40
-10
-0
-ENDSEC
-0
-EOF
-""",encoding="ascii")
+          rows=["0","SECTION","2","ENTITIES",
+                "0","LINE","8","MECH","10","0","20","0","30","0","11","100","21","50","31","0",
+                "0","CIRCLE","8","MECH","10","20","20","20","30","0","40","10",
+                "0","ENDSEC","0","EOF"]
+          p.write_text("\n".join(rows)+"\n",encoding="ascii")
           print(p.resolve(),p.stat().st_size)
           PY
 
