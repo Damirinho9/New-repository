@@ -129,8 +129,8 @@ jobs:
             ACCEPT_X=$((X + WIDTH * 65 / 100))
             ACCEPT_Y=$((Y + HEIGHT - 42))
             echo "EULA_GEOM=$X,$Y,$WIDTH,$HEIGHT ACCEPT=$ACCEPT_X,$ACCEPT_Y" | tee evidence/eula-geometry.txt
-            xdotool windowfocus --sync "$EULA"
-            xdotool mousemove --sync "$ACCEPT_X" "$ACCEPT_Y"
+            xdotool windowfocus "$EULA"
+            xdotool mousemove "$ACCEPT_X" "$ACCEPT_Y"
             xdotool click 1
             sleep 4
 
@@ -138,7 +138,7 @@ jobs:
             # modal layers without a separate X11 title. Accept the same fixed
             # button a few more times; once the layer is gone these clicks are harmless.
             for extra in $(seq 1 5); do
-              xdotool mousemove --sync "$ACCEPT_X" "$ACCEPT_Y"
+              xdotool mousemove "$ACCEPT_X" "$ACCEPT_Y"
               xdotool click 1
               sleep 2
             done
@@ -146,8 +146,8 @@ jobs:
             # One keyboard activation only if the titled dialog still exists.
             CUR=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
             if [ -n "$CUR" ]; then
-              xdotool windowfocus --sync "$CUR"
-              xdotool mousemove --sync "$ACCEPT_X" "$ACCEPT_Y"
+              xdotool windowfocus "$CUR"
+              xdotool mousemove "$ACCEPT_X" "$ACCEPT_Y"
               xdotool click 1
               xdotool key Return || true
               sleep 4
