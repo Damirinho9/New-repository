@@ -1,1 +1,1 @@
-7075975 test C3D runtime direct STEP import
+7075975 feed real workpiece STEP to C3D service
