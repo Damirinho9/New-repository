@@ -194,7 +194,10 @@ def assembly(app,name,out,components):
     save(doc,out);close(doc)
 
 def build_frw(app,out):
-    doc=req(app.GetDocuments().Add(c.ksDocumentFragment,True),"fragment")
+    docs=app.GetDocuments()
+    doc=docs.AddWithDefaultSettings(c.ksDocumentFragment,True)
+    if doc is None: doc=docs.Add(c.ksDocumentFragment,True)
+    doc=req(doc,"fragment")
     d2=req(ksapi.IKompasDocument2D(doc),"2d")
     view=req(d2.GetViewsAndLayersManager().GetViews().GetActiveView(),"view")
     dc=req(ksapi.IDrawingContainer(view),"dc")
@@ -229,7 +232,10 @@ def build_frw(app,out):
     save(doc,out);close(doc)
 
 def make_drawing(app,model_path,out_cdw,out_pdf):
-    doc=req(app.GetDocuments().Add(c.ksDocumentDrawing,True),"drawing")
+    docs=app.GetDocuments()
+    doc=docs.AddWithDefaultSettings(c.ksDocumentDrawing,True)
+    if doc is None: doc=docs.Add(c.ksDocumentDrawing,True)
+    doc=req(doc,"drawing")
     d2=req(ksapi.IKompasDocument2D(doc),"drawing 2d")
     mgr=req(d2.GetViewsAndLayersManager(),"manager");views=req(mgr.GetViews(),"views")
     ok=views.AddStandartViews(str(Path(model_path).resolve()),"Спереди",[1,3,5,7],100.0,150.0,0.7,45.0,55.0)
