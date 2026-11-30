@@ -113,30 +113,35 @@ jobs:
           done
           if [ -n "$EULA" ]; then
             import -display :99 -window root evidence/00_eula_before.png || true
+
+            # Current v25 requires the agreement text to reach the end first.
             xdotool windowactivate "$EULA" || true
             xdotool windowfocus "$EULA" || true
+            xdotool mousemove --window "$EULA" 250 300
+            xdotool click 1
+            xdotool key ctrl+End || true
+            for k in $(seq 1 10); do xdotool key Page_Down || true; done
+            sleep 2
+            import -display :99 -window root evidence/00_eula_scrolled.png || true
 
-            # On this dialog "Принимаю" is the focused/default button.
-            xdotool key Return || true
-            sleep 3
+            # Reproduce the exact absolute click that passed on run 44750083347.
+            eval "$(xdotool getwindowgeometry --shell "$EULA")"
+            ACCEPT_X=$((X + WIDTH * 65 / 100))
+            ACCEPT_Y=$((Y + HEIGHT - 42))
+            echo "EULA_GEOM=$X,$Y,$WIDTH,$HEIGHT ACCEPT=$ACCEPT_X,$ACCEPT_Y" | tee evidence/eula-geometry.txt
+            xdotool windowfocus --sync "$EULA"
+            xdotool mousemove --sync "$ACCEPT_X" "$ACCEPT_Y"
+            xdotool click 1
+            sleep 4
 
+            # One keyboard activation only if the button did not close the dialog.
             CUR=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
             if [ -n "$CUR" ]; then
-              # Mouse fallback on the visual center of "Принимаю".
-              xdotool windowfocus "$CUR" || true
-              xdotool mousemove --window "$CUR" 325 608
+              xdotool windowfocus --sync "$CUR"
+              xdotool mousemove --sync "$ACCEPT_X" "$ACCEPT_Y"
               xdotool click 1
-              sleep 3
-            fi
-
-            CUR=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
-            if [ -n "$CUR" ]; then
-              # Final keyboard fallback.
-              xdotool windowfocus "$CUR" || true
-              xdotool key Tab || true
-              xdotool key shift+Tab || true
-              xdotool key space || true
-              sleep 3
+              xdotool key Return || true
+              sleep 4
             fi
             import -display :99 -window root evidence/00_eula_after.png || true
           fi
