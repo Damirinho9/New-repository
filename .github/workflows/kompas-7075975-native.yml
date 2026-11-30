@@ -1,92 +1,105 @@
-name: KOMPAS 7075975 standalone converter probe
+name: KOMPAS 7075975 Study native build
 
 on:
   pull_request:
     branches: [main]
     paths:
       - 'native7075975/**'
+      - 'kompas-linux/**'
       - '.github/workflows/kompas-7075975-native.yml'
 
 jobs:
-  probe:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install official KOMPAS v25 + SDK
+      - name: Install X11 helpers
         shell: bash
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y wget ca-certificates gnupg binutils file unzip desktop-file-utils
-          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
-          sudo bash /tmp/ascon.sh || true
-          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends             ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
-          mkdir -p converter-probe
-          dpkg -l 'ascon-kompas*' | tee converter-probe/installed.txt
+          sudo apt-get install -y wget ca-certificates xvfb xserver-xephyr openbox unzip procps iproute2 desktop-file-utils
 
-      - name: Inventory standalone conversion surface
+      - name: Add official ASCON repositories
         shell: bash
         run: |
           set -euxo pipefail
-          ROOT=/opt/ascon/kompas3d-v25
-          BIN=$ROOT/Bin
-          SDK=$ROOT/SDK
-          {
-            echo '=== executable files ==='
-            find "$ROOT" -type f -perm -111 -print | sort
-            echo '=== converter-looking files ==='
-            find "$ROOT" -type f | grep -Ei '/[^/]*(convert|converter|step|stp|iges|sat|x_t|parasolid|dxf|dwg|pdf|exchange|import|export|m3d|a3d|cdw|frw)[^/]*$' | sort || true
-            echo '=== Python API converter symbols ==='
-            grep -nEi 'GetConverter|ConvertFromAdditionFormat|AdditionFormat|Converter|SaveAs|M3D|A3D|CDW|FRW|STEP' "$BIN/ksapi.py" "$BIN/constants.py" "$BIN/constants3d.py" 2>/dev/null | head -3000 || true
-            echo '=== SDK converter references ==='
-            grep -RniE 'GetConverter(ByPath)?|ConvertFromAdditionFormat|AdditionFormat|Converter|\.m3d|\.a3d|\.cdw|\.frw|STEP|STP' "$SDK" 2>/dev/null | head -5000 || true
-          } | tee converter-probe/inventory.txt
+          wget -qO /tmp/ascon-personal.sh https://repo.ascon.ru/personal/scripts/ascon-personal-deb.sh
+          sudo bash /tmp/ascon-personal.sh
+          wget -qO /tmp/ascon-stable.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
+          sudo bash /tmp/ascon-stable.sh
+          sudo apt-get update
 
-          find "$ROOT" -type f | grep -Ei '(convert|converter|step|stp|iges|sat|x_t|parasolid|dxf|dwg|exchange)'             | sort | head -300 > converter-probe/candidates.txt || true
+      - name: Install KOMPAS Study, 3D module and SDK
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-study-v25 ascon-kompas-sdk-v25
+          dpkg -l 'ascon-kompas*' | tee study-installed.txt
 
-          while IFS= read -r f; do
-            [ -f "$f" ] || continue
-            echo "===== $f ====="
-            file "$f" || true
-            if file "$f" | grep -q 'ELF'; then
-              nm -D --defined-only "$f" 2>/dev/null | grep -Ei 'convert|import|export|open|save|step|m3d|cdw' | head -300 || true
-              strings -a "$f" 2>/dev/null | grep -Ei '\.(m3d|a3d|cdw|frw|stp|step)|Convert|Converter|Import|Export|SaveAs' | head -300 || true
+      - name: Start KOMPAS Study
+        shell: bash
+        env:
+          HTTP_PROXY: ''
+          HTTPS_PROXY: ''
+          http_proxy: ''
+          https_proxy: ''
+        run: |
+          set -euxo pipefail
+          Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 &
+          sleep 2
+          DISPLAY=:99 Xephyr :5 -screen 1400x900 -ac > /tmp/xephyr.log 2>&1 &
+          sleep 2
+          DISPLAY=:5 openbox > /tmp/openbox.log 2>&1 &
+          sleep 2
+          DISPLAY=:5 nohup kompas-study-v25 > /tmp/kompas-study.log 2>&1 &
+          for i in $(seq 1 90); do
+            if ss -ltnp | grep -Eq 'kStudy|kKompas|kHome'; then
+              break
             fi
-          done < converter-probe/candidates.txt > converter-probe/candidate-symbols.txt
+            sleep 2
+          done
+          ss -ltnp | tee study-sockets.txt
+          ss -ltnp | grep -Eq 'kStudy|kKompas|kHome'
+          pgrep -a -f 'kStudy|kompas-study|kKompas' | tee study-processes.txt || true
+          tail -200 /tmp/kompas-study.log | tee study-app-tail.txt || true
 
-      - name: Inspect converter API without opening an editor document
+      - name: Build native smoke documents
         shell: bash
+        env:
+          DISPLAY: :5
+          KOMPAS_DIR: /opt/ascon/kompas3d-v25
         run: |
           set -euxo pipefail
-          export PYTHONPATH=/opt/ascon/kompas3d-v25/Bin
-          python3 - <<'PY' | tee converter-probe/python-api.txt
-          import inspect, ksapi
-          from constants import constants as c
-          print("ksapi", ksapi.__file__)
-          for clsname in ["IApplication","IConverter","IKompasDocument3D1","IAdditionConvertParameters"]:
-              cls=getattr(ksapi,clsname,None)
-              print("\nCLASS",clsname,cls)
-              if cls:
-                  for n in dir(cls):
-                      if any(k in n.lower() for k in ("convert","format","save","open","addition")):
-                          o=getattr(cls,n)
-                          try: sig=inspect.signature(o)
-                          except Exception as exc: sig=f"<{exc}>"
-                          print(n,sig)
-          print("\nCONSTANTS")
-          for n in dir(c):
-              if any(k in n.lower() for k in ("converter","format","step","m3d","a3d","cdw","frw")):
-                  try: print(n,getattr(c,n))
-                  except Exception: pass
-          PY
+          rm -rf kompas-linux/study-smoke
+          python3 kompas-linux/build_native.py | tee study-builder.stdout.txt
+          test -s kompas-linux/study-smoke/smoke.frw
+          test -s kompas-linux/study-smoke/smoke.m3d
+          test -s kompas-linux/study-smoke/smoke.a3d
+          test -s kompas-linux/study-smoke/smoke.cdw
+          unzip -t kompas-linux/study-smoke/smoke.frw
+          unzip -t kompas-linux/study-smoke/smoke.m3d
+          unzip -t kompas-linux/study-smoke/smoke.a3d
+          unzip -t kompas-linux/study-smoke/smoke.cdw
+          cat kompas-linux/study-smoke/study-summary.json
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload native smoke
         if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: 7075975-standalone-converter-probe
-          path: converter-probe/
-          if-no-files-found: error
+          name: 7075975-study-native-smoke
+          path: |
+            kompas-linux/study-smoke/**
+            kompas-linux/*.txt
+            study-builder.stdout.txt
+            study-installed.txt
+            study-sockets.txt
+            study-processes.txt
+            study-app-tail.txt
+            /tmp/kompas-study.log
+            /tmp/xvfb.log
+            /tmp/xephyr.log
+            /tmp/openbox.log
+          if-no-files-found: ignore
