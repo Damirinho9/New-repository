@@ -270,3 +270,5 @@ jobs:
             native_input/mechanism.dxf
             evidence/**
           if-no-files-found: error
+
+# trigger-clean-run-a
