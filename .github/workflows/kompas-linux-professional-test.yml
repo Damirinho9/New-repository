@@ -9,7 +9,7 @@ on:
 jobs:
   kompas:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -18,15 +18,25 @@ jobs:
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y wget ca-certificates gnupg xvfb openbox net-tools iproute2             libxcb-res0 libxcb-dri2-0 libxcb-xkb1
+          sudo apt-get install -y wget ca-certificates gnupg xvfb openbox net-tools iproute2 libxcb-res0 libxcb-dri2-0 libxcb-xkb1
           wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
           sudo bash /tmp/ascon.sh || true
           echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends             ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
           dpkg -l 'ascon-kompas*' | tee installed.txt
 
-      - name: Launch Invisible as kKompas and create native FRW
+      - name: Decode STEP input
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p input native-out
+          cat native7075975/workpiece.step.b64.* | tr -d '\r\n' | base64 -d > input/workpiece.step
+          test -s input/workpiece.step
+          head -2 input/workpiece.step
+          sha256sum input/workpiece.step | tee input-sha256.txt
+
+      - name: Launch Invisible and import STEP to native M3D
         shell: bash
         run: |
           set -euxo pipefail
@@ -34,22 +44,20 @@ jobs:
           export PYTHONPATH="$BIN"
           ln -sf "$BIN/ksinvisible" /tmp/kKompas
 
-          xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac"             /tmp/kKompas -automation >kompas-live.out 2>kompas-live.err &
+          xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac" /tmp/kKompas -automation >kompas-live.out 2>kompas-live.err &
           WRAPPER_PID=$!
 
           KP=""
-          for i in $(seq 1 40); do
+          for i in $(seq 1 50); do
             sleep 1
             KP=$(pgrep -x kKompas | head -1 || true)
             [ -n "$KP" ] && break
           done
           echo "KPID=$KP" | tee kompas-pid.txt
           if [ -z "$KP" ]; then
-            ps aux | grep -E 'kKompas|ksinvisible' || true
             cat kompas-live.err || true
             exit 2
           fi
-          ps -o pid,comm,args -p "$KP" | tee process-ps.txt
 
           for i in $(seq 1 50); do
             sleep 1
@@ -62,8 +70,9 @@ jobs:
             exit 3
           fi
 
-          python3 - <<'PY' | tee api-result.txt
-          import pathlib, hashlib
+          python3 - <<'PY' | tee import-result.txt
+          from pathlib import Path
+          import hashlib, traceback
           import ksapi
           from constants import constants as c
 
@@ -74,47 +83,74 @@ jobs:
           print("APP_NAME=", app.GetApplicationName(True))
           print("BUILD=", app.GetBuildNumber())
 
-          doc=app.GetDocuments().Add(c.ksDocumentFragment, True)
-          if doc is None:
-              raise SystemExit("Could not create fragment")
-          d2=ksapi.IKompasDocument2D(doc)
-          view=d2.GetViewsAndLayersManager().GetViews().GetActiveView()
-          dc=ksapi.IDrawingContainer(view)
+          docs = app.GetDocuments()
+          src = Path("input/workpiece.step").resolve()
+          out = Path("native-out/02_workpiece_probe.m3d").resolve()
 
-          s=dc.GetLineSegments().Add()
-          s.SetX1(0.0); s.SetY1(0.0); s.SetX2(15.0); s.SetY2(0.0)
-          s.SetStyle(c.ksCSNormal)
-          if not s.Update():
-              raise SystemExit("Line Update failed")
+          doc = None
+          try:
+              doc = docs.Open(str(src), True, False)
+              print("OPEN_OBJ=", doc)
+              if doc is None:
+                  raise RuntimeError("Documents.Open returned None")
+              print("DOCTYPE=", doc.GetDocumentType())
+              print("FULLPATH=", doc.GetFullPath())
 
-          out=str(pathlib.Path("smoke_native.frw").resolve())
-          ok=doc.SaveAs(out)
-          print("SAVE=",ok)
-          p=pathlib.Path(out)
-          print("EXISTS=",p.exists())
-          if not p.exists():
-              raise SystemExit("FRW was not created")
-          print("SIZE=",p.stat().st_size)
-          print("SHA256=",hashlib.sha256(p.read_bytes()).hexdigest())
-          print("HEAD=",p.read_bytes()[:4])
-          if p.read_bytes()[:2] != b"PK":
-              raise SystemExit("Not a native modern KOMPAS container")
+              doc3d = ksapi.IKompasDocument3D(doc)
+              top = doc3d.GetTopPart()
+              print("TOP=", top)
+              if top:
+                  bodies = ksapi.IFeature(top).GetResultBodies()
+                  print("BODIES=", len(bodies))
+                  for i, body in enumerate(bodies):
+                      print("BODY", i, "solid=", body.IsSolid(), "gabarit=", body.GetGabarit(0.,0.,0.,0.,0.,0.))
+
+              ok = doc.SaveAs(str(out))
+              print("SAVEAS=", ok)
+              if not out.is_file() or out.stat().st_size == 0:
+                  raise RuntimeError("M3D not created")
+              print("OUT_SIZE=", out.stat().st_size)
+              print("OUT_HEAD=", out.read_bytes()[:4])
+              print("OUT_SHA256=", hashlib.sha256(out.read_bytes()).hexdigest())
+              if out.read_bytes()[:2] != b"PK":
+                  raise RuntimeError("Output is not modern native KOMPAS container")
+
+              doc.Close(c.kdDoNotSaveChanges)
+              doc = None
+
+              reopened = docs.Open(str(out), True, False)
+              if reopened is None:
+                  raise RuntimeError("Native M3D reopen failed")
+              print("REOPEN_TYPE=", reopened.GetDocumentType())
+              r3d = ksapi.IKompasDocument3D(reopened)
+              rtop = r3d.GetTopPart()
+              rbodies = ksapi.IFeature(rtop).GetResultBodies() if rtop else []
+              print("REOPEN_BODIES=", len(rbodies))
+              print("REBUILD=", r3d.CompleteRebuildDocument())
+              reopened.Close(c.kdDoNotSaveChanges)
+              print("IMPORT_STEP=PASS")
+          except Exception:
+              traceback.print_exc()
+              if doc is not None:
+                  try: doc.Close(c.kdDoNotSaveChanges)
+                  except Exception: pass
+              raise
           PY
 
           kill "$WRAPPER_PID" 2>/dev/null || true
 
-      - name: Upload native smoke test
+      - name: Upload native probe
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: kompas-native-smoke
+          name: kompas-7075975-probe
           path: |
-            smoke_native.frw
+            native-out/**
             installed.txt
+            input-sha256.txt
             kompas-live.out
             kompas-live.err
             kompas-sockets.txt
             kompas-pid.txt
-            process-ps.txt
-            api-result.txt
+            import-result.txt
           if-no-files-found: ignore
