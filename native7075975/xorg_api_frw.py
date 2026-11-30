@@ -122,3 +122,5 @@ rd2=ksapi.IKompasDocument2D(re);rv=rd2.GetViewsAndLayersManager().GetViews().Get
 cnt=rdc.GetLineSegments().GetCount();log("REOPEN_LINES",cnt)
 if cnt<100:raise RuntimeError("reopen geometry count low")
 print("RESULT=PASS_NATIVE_FRW",flush=True)
+
+# trigger xephyr native workflow
