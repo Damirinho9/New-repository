@@ -1,0 +1,223 @@
+name: 7075975 Run A2 - launch KOMPAS with DXF
+
+on:
+  push:
+    branches:
+      - kompas-7075975-native
+    paths:
+      - ".github/workflows/7075975-frw-cli.yml"
+  workflow_dispatch:
+
+jobs:
+  frw-cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install official KOMPAS v25 GUI
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y wget ca-certificates gnupg desktop-file-utils \
+            xvfb openbox xdotool imagemagick x11-utils x11-xserver-utils xclip \
+            mesa-utils libgl1-mesa-dri libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxkbcommon-x11-0
+          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
+          sudo bash /tmp/ascon.sh || true
+          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' \
+            | sudo tee /etc/apt/sources.list.d/ascon.list
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25
+          mkdir -p native_input native_out evidence
+
+      - name: Generate minimal real DXF
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("native_input/mechanism.dxf")
+          p.write_text("""0
+SECTION
+2
+ENTITIES
+0
+LINE
+8
+MECH
+10
+0
+20
+0
+30
+0
+11
+100
+21
+50
+31
+0
+0
+CIRCLE
+8
+MECH
+10
+20
+20
+20
+30
+0
+40
+10
+0
+ENDSEC
+0
+EOF
+""",encoding="ascii")
+          print(p.resolve(),p.stat().st_size)
+          PY
+
+      - name: Accept EULA then relaunch directly with DXF
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export DISPLAY=:99
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export QT_OPENGL=software
+
+          Xvfb :99 -screen 0 1920x1080x24 -ac +extension GLX +render -noreset >evidence/xvfb.log 2>&1 &
+          sleep 2
+          openbox >evidence/openbox.log 2>&1 &
+          sleep 2
+
+          # First launch only to accept the current EULA.
+          kompas-v25 >evidence/first.out 2>evidence/first.err &
+          FIRST=$!
+          MAIN=""
+          for i in $(seq 1 60); do
+            sleep 1
+            MAIN=$(xdotool search --onlyvisible --name '^КОМПАС-3D v25$' 2>/dev/null | tail -1 || true)
+            [ -n "$MAIN" ] && break
+          done
+          test -n "$MAIN"
+
+          EULA=""
+          for i in $(seq 1 60); do
+            EULA=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
+            [ -n "$EULA" ] && break
+            sleep 1
+          done
+          if [ -n "$EULA" ]; then
+            xdotool windowfocus "$EULA" || true
+            xdotool mousemove --window "$EULA" 250 300
+            xdotool click 1
+            xdotool key ctrl+End || true
+            for k in $(seq 1 120); do xdotool key Page_Down || true; done
+            sleep 1
+            eval "$(xdotool getwindowgeometry --shell "$EULA")"
+            ACCEPT_X=$((X + WIDTH * 65 / 100))
+            ACCEPT_Y=$((Y + HEIGHT - 42))
+            xdotool windowfocus "$EULA" || true
+            xdotool mousemove "$ACCEPT_X" "$ACCEPT_Y"
+            xdotool click 1
+            sleep 4
+          fi
+          test -z "$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)"
+          import -display :99 -window root evidence/01_after_eula.png
+
+          # Close the first instance and relaunch KOMPAS with the DXF filename.
+          xdotool windowfocus "$MAIN" || true
+          xdotool key alt+F4 || true
+          for i in $(seq 1 15); do
+            sleep 1
+            ! kill -0 "$FIRST" 2>/dev/null && break
+          done
+          kill "$FIRST" 2>/dev/null || true
+          sleep 2
+
+          SRC="$GITHUB_WORKSPACE/native_input/mechanism.dxf"
+          kompas-v25 "$SRC" >evidence/direct.out 2>evidence/direct.err &
+          SECOND=$!
+          echo "$SECOND" >evidence/direct.pid
+
+          MAIN2=""
+          for i in $(seq 1 90); do
+            sleep 1
+            MAIN2=$(xdotool search --onlyvisible --name '^КОМПАС-3D v25$' 2>/dev/null | tail -1 || true)
+            [ -n "$MAIN2" ] && break
+          done
+          test -n "$MAIN2"
+          sleep 6
+
+          # Dismiss license warning only, leaving any opened/imported document alive.
+          LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+          echo "LICENSE=$LIC" | tee evidence/license.txt
+          if [ -n "$LIC" ]; then
+            xdotool windowfocus "$LIC" || true
+            xdotool key Escape || true
+            sleep 3
+          fi
+
+          xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee evidence/windows.txt || true
+          import -display :99 -window root evidence/02_direct_launch.png
+
+          # Try native save. A document must be active for Ctrl+S to open Save As.
+          xdotool windowfocus "$MAIN2" || true
+          xdotool key ctrl+s
+          sleep 4
+          ACTIVE=$(xdotool getactivewindow)
+          TITLE=$(xdotool getwindowname "$ACTIVE" 2>/dev/null || true)
+          echo "SAVE_ACTIVE=$ACTIVE TITLE=$TITLE" | tee evidence/save-active.txt
+
+          if echo "$TITLE" | grep -Eqi 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER'; then
+            xdotool windowfocus "$ACTIVE" || true
+            xdotool key Escape || true
+            sleep 2
+            xdotool windowfocus "$MAIN2" || true
+            xdotool key ctrl+s
+            sleep 3
+            ACTIVE=$(xdotool getactivewindow)
+            TITLE=$(xdotool getwindowname "$ACTIVE" 2>/dev/null || true)
+            echo "SAVE_RETRY=$ACTIVE TITLE=$TITLE" | tee -a evidence/save-active.txt
+          fi
+
+          test "$ACTIVE" != "$MAIN2"
+          import -display :99 -window root evidence/03_save_dialog.png
+
+          printf '%s' "$GITHUB_WORKSPACE/native_out/mechanism.frw" | xclip -selection clipboard
+          xdotool windowfocus "$ACTIVE" || true
+          xdotool key ctrl+l || true
+          sleep 1
+          xdotool key ctrl+a
+          xdotool key ctrl+v
+          xdotool key Return
+          sleep 8
+
+          LIC2=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+          if [ -n "$LIC2" ]; then xdotool windowfocus "$LIC2" || true; xdotool key Escape || true; sleep 2; fi
+
+          import -display :99 -window root evidence/04_after_save.png
+          test -s native_out/mechanism.frw
+          test $(stat -c%s native_out/mechanism.frw) -gt 1000
+          file native_out/mechanism.frw | tee evidence/file-type.txt
+          sha256sum native_out/mechanism.frw | tee evidence/sha256.txt
+          cp native_out/mechanism.frw "native_out/01_Кинематический_механизм.frw"
+          echo 'RESULT=PASS_DIRECT_DXF_TO_NATIVE_FRW' | tee evidence/result.txt
+
+      - name: Strict gate
+        shell: bash
+        run: |
+          set -euxo pipefail
+          grep -q '^RESULT=PASS_DIRECT_DXF_TO_NATIVE_FRW$' evidence/result.txt
+          test -s native_out/mechanism.frw
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7075975-run-a2-direct-dxf
+          path: |
+            native_input/**
+            native_out/**
+            evidence/**
+          if-no-files-found: error
