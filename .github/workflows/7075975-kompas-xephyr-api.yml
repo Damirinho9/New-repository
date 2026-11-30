@@ -75,8 +75,11 @@ jobs:
               [ -z "$CUR" ] && break
               xdotool windowactivate --sync "$CUR" || true
               xdotool windowfocus --sync "$CUR" || true
-              xdotool mousemove --window "$CUR" --sync 325 608
+              eval "$(xdotool getwindowgeometry --shell "$CUR")"
+              xdotool mousemove --sync $((X + WIDTH*65/100)) $((Y + HEIGHT - 42))
               xdotool click 1
+              sleep 0.3
+              xdotool key Return || true
               sleep 1
             done
           fi
