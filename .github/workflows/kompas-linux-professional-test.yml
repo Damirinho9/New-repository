@@ -7,199 +7,96 @@ on:
       - 'kompas-linux-trigger.txt'
 
 jobs:
-  direct-step-to-m3d:
+  inspect-native-containers:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install official KOMPAS v25 + SDK
+      - name: Install official KOMPAS native package
         shell: bash
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y wget ca-certificates gnupg desktop-file-utils xvfb net-tools iproute2 libxcb-res0 libxcb-dri2-0 libxcb-xkb1 unzip
+          sudo apt-get install -y wget ca-certificates gnupg desktop-file-utils unzip file binutils
           wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
           sudo bash /tmp/ascon.sh || true
           echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends             ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
-          mkdir -p input direct-out
-          dpkg -l 'ascon-kompas*' | tee direct-out/installed.txt
 
-      - name: Decode real order STEP
+      - name: Copy and inspect genuine native templates
         shell: bash
         run: |
           set -euxo pipefail
-          cat native7075975/workpiece.step.b64.* | tr -d '\r\n' | base64 -d > input/workpiece.step
-          test -s input/workpiece.step
-          head -2 input/workpiece.step
-          sha256sum input/workpiece.step | tee direct-out/input-sha256.txt
+          ROOT=/opt/ascon/kompas3d-v25
+          mkdir -p native-structure/files native-structure/unpacked
 
-      - name: Start KOMPAS service and use converter only
-        shell: bash
-        run: |
-          set -euxo pipefail
-          BIN=/opt/ascon/kompas3d-v25/Bin
-          export PYTHONPATH="$BIN"
-          ln -sf "$BIN/ksinvisible" /tmp/kKompas
-          xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac" /tmp/kKompas -automation >direct-out/kompas.out 2>direct-out/kompas.err &
-          WRAPPER_PID=$!
+          cp "$ROOT/Utils/KLibEditor/Templates/Деталь.m3d" native-structure/files/blank_part.m3d
+          cp "$ROOT/Utils/KLibEditor/Templates/Сборка.a3d" native-structure/files/blank_assembly.a3d
+          cp "$ROOT/Utils/KLibEditor/Templates/Фрагмент.frw" native-structure/files/blank_fragment.frw
+          cp "$ROOT/Samples/Models/Bracket.m3d" native-structure/files/sample_part.m3d
+          cp "$ROOT/Samples/Configurations/Pin/Pin.a3d" native-structure/files/sample_assembly.a3d
+          cp "$ROOT/Samples/Drawings/SAMPLE.frw" native-structure/files/sample_fragment.frw
+          cp "$ROOT/Samples/Drawings/SAMPLE4.cdw" native-structure/files/sample_drawing.cdw
 
-          KP=""
-          for i in $(seq 1 60); do
-            sleep 1
-            KP=$(pgrep -x kKompas | head -1 || true)
-            [ -n "$KP" ] && break
-          done
-          [ -n "$KP" ] || { cat direct-out/kompas.err; exit 2; }
+          {
+            for f in native-structure/files/*; do
+              echo "===== $f ====="
+              file "$f"
+              stat -c 'SIZE=%s' "$f"
+              sha256sum "$f"
+              echo '--- ZIP LIST ---'
+              unzip -l "$f" || true
+              echo '--- ASCII HEAD ---'
+              xxd -l 256 "$f" || true
+              echo '--- STRINGS ---'
+              strings -a "$f" | head -300 || true
+            done
+          } > native-structure/structure.txt
 
-          for i in $(seq 1 60); do
-            sleep 1
-            ss -ltnp > direct-out/sockets.txt || true
-            grep -q kKompas direct-out/sockets.txt && break
-          done
-          grep -q kKompas direct-out/sockets.txt || { cat direct-out/kompas.err; exit 3; }
-
-          python3 - <<'PY' | tee direct-out/direct-converter.log
+          python3 - <<'PY'
           from pathlib import Path
-          import inspect, zipfile, hashlib, traceback
-          import ksapi
-          from constants import constants as c
-
-          src=Path("input/workpiece.step").resolve()
-          outdir=Path("direct-out").resolve()
-
-          print("KSAPI_FILE",ksapi.__file__)
-          print("ICONVERTER_SOURCE_BEGIN")
-          try:
-              print(inspect.getsource(ksapi.IConverter))
-          except Exception as e:
-              print("SOURCE_ERROR",type(e).__name__,str(e))
-          print("ICONVERTER_SOURCE_END")
-
-          app=ksapi.GetKompas()
-          print("APP",app)
-          if app is None:
-              raise SystemExit("GetKompas=None")
-          print("APP_NAME",app.GetApplicationName(True),"BUILD",app.GetBuildNumber())
-
-          conv=app.GetConverter(c.ksConverterFromSTEP)
-          print("CONVERTER_FROM_STEP",conv)
-          path_conv=app.GetConverterByPath("/opt/ascon/kompas3d-v25/Bin/libk3DConverters.so")
-          print("CONVERTER_BY_PATH",path_conv)
-          if conv is None and path_conv is None:
-              raise SystemExit("No STEP converter interfaces")
-          if conv is None:
-              conv=path_conv
-          names=[n for n in dir(conv) if not n.startswith("__")]
-          print("CONVERTER_METHODS",names)
-          for label,cv in (("builtin",conv),("path",path_conv)):
-              if cv is None: continue
-              for dt in (c.ksDocumentPart,c.ksDocumentAssembly):
-                  try:
-                      ff,cc=cv.GetFilter(dt,False,0)
-                      print("FILTER",label,"DOCTYPE",dt,"FILTER",repr(ff),"COMMAND",cc)
-                  except Exception as e:
-                      print("FILTER_ERROR",label,dt,type(e).__name__,str(e))
-
-          module_names=[n for n in dir(ksapi) if "Converter" in n or "Filter" in n]
-          print("MODULE_CONVERTER_NAMES",module_names)
-          for holder_name in ("ksapi","_ksapi"):
-              holder=getattr(ksapi,holder_name,None)
-              print("LOWLEVEL_HOLDER",holder_name,holder)
-              if holder is not None:
-                  print("LOWLEVEL_NAMES",[n for n in dir(holder) if "IConverter" in n or "GetFilter" in n][:100])
-
-          # Official docs: import target docType=4 (ksDocumentPart), saveAs=False.
-          attempts=[]
-          for label,cv in (("builtin",conv),("path",path_conv)):
-              if cv is None: continue
-              try:
-                  ff,cc=cv.GetFilter(c.ksDocumentPart,False,0)
-                  print("GETFILTER_RETURN",label,repr(ff),cc)
-                  if cc:
-                      attempts.append((label,cv,cc))
-              except Exception as e:
-                  print("GETFILTER_ERROR",label,type(e).__name__,str(e))
-          # Also retain a narrowly bounded diagnostic set for the path converter.
-          if path_conv is not None:
-              for cmd in (1,2,3,4,-3):
-                  attempts.append(("path_diag",path_conv,cmd))
-          print("ATTEMPTS",[(a,c) for a,_,c in attempts])
-
-          successes=[]
-          seen=set()
-          for label,cv,cmd in attempts:
-              key=(label,cmd)
-              if key in seen: continue
-              seen.add(key)
-              out=outdir/f"workpiece_{label}_cmd_{str(cmd).replace('-','m')}.m3d"
-              if out.exists(): out.unlink()
-              try:
-                  ret=cv.Convert(str(src),str(out),int(cmd),False)
-                  print("CONVERT",label,cmd,"RET",ret,"EXISTS",out.exists(),"SIZE",out.stat().st_size if out.exists() else 0)
-              except Exception as e:
-                  print("CONVERT_ERROR",label,cmd,type(e).__name__,str(e))
-                  continue
-              if not out.exists() or out.stat().st_size == 0:
-                  continue
-              data=out.read_bytes()
-              sig=data[:8]
-              print("FILE",out.name,"HEAD",sig,"SHA256",hashlib.sha256(data).hexdigest())
-              if data[:2]==b"PK":
-                  try:
-                      with zipfile.ZipFile(out) as z:
-                          names=z.namelist()
-                          print("ZIP_ENTRIES",out.name,names[:80])
-                          for candidate in ("FileInfo","fileinfo","FileInfo.xml"):
-                              if candidate in names:
-                                  b=z.read(candidate)
-                                  print("FILEINFO",out.name,b[:1500])
-                  except Exception as e:
-                      print("ZIP_ERROR",type(e).__name__,str(e))
-              successes.append(out)
-
-          docs=app.GetDocuments()
-          valid=[]
-          for out in successes:
-              try:
-                  doc=docs.Open(str(out),True,True)
-                  print("REOPEN",out.name,doc)
-                  if doc is None:
-                      continue
-                  print("REOPEN_TYPE",out.name,doc.GetDocumentType(),doc.GetFullPath())
-                  if doc.GetDocumentType() in (c.ksDocumentPart,c.ksDocumentAssembly):
-                      d3=ksapi.IKompasDocument3D(doc)
-                      top=d3.GetTopPart() if d3 else None
-                      bodies=ksapi.IFeature(top).GetResultBodies() if top else []
-                      print("REOPEN_BODIES",out.name,len(bodies))
-                      for i,b in enumerate(bodies):
-                          print("BODY",i,"solid",b.IsSolid(),"gabarit",b.GetGabarit(0.,0.,0.,0.,0.,0.))
-                      if len(bodies)>0:
-                          valid.append(out)
-                  doc.Close(c.kdDoNotSaveChanges)
-              except Exception as e:
-                  print("REOPEN_ERROR",out.name,type(e).__name__,str(e))
-                  traceback.print_exc()
-
-          print("VALID_NATIVE_M3D",[p.name for p in valid])
-          if not valid:
-              raise SystemExit("DIRECT_STEP_TO_M3D=FAIL")
-          best=valid[0]
-          target=outdir/"02_Обрабатываемая_деталь.m3d"
-          target.write_bytes(best.read_bytes())
-          print("DIRECT_STEP_TO_M3D=PASS",target,target.stat().st_size)
+          import zipfile, json, hashlib, os
+          root=Path("native-structure/files")
+          out=Path("native-structure/unpacked")
+          report={}
+          for p in sorted(root.iterdir()):
+              entry={"size":p.stat().st_size,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"zip":zipfile.is_zipfile(p)}
+              if zipfile.is_zipfile(p):
+                  d=out/p.name
+                  d.mkdir(parents=True,exist_ok=True)
+                  with zipfile.ZipFile(p) as z:
+                      entry["entries"]=[]
+                      for zi in z.infolist():
+                          entry["entries"].append({"name":zi.filename,"size":zi.file_size,"compress":zi.compress_size,"crc":zi.CRC})
+                          # Extract only modest entries; native geometry blobs are also kept in the original file.
+                          if zi.file_size <= 2_000_000:
+                              z.extract(zi,d)
+              report[p.name]=entry
+          Path("native-structure/report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
           PY
 
-          kill "$WRAPPER_PID" 2>/dev/null || true
-          test -s "direct-out/02_Обрабатываемая_деталь.m3d"
-          unzip -t "direct-out/02_Обрабатываемая_деталь.m3d" | tee direct-out/unzip-test.txt
+          find native-structure/unpacked -type f -printf '%P %s\n' | sort > native-structure/unpacked-files.txt
 
-      - name: Upload direct native result
-        if: always()
-        uses: actions/upload-artifact@v4
+          {
+            echo '=== text/XML content extracted from containers ==='
+            find native-structure/unpacked -type f -size -500k -print0 | while IFS= read -r -d '' f; do
+              if file "$f" | grep -Eqi 'text|XML|JSON|ASCII|Unicode'; then
+                echo "===== $f ====="
+                sed -n '1,400p' "$f" 2>/dev/null || strings -a "$f" | head -400
+              fi
+            done
+          } > native-structure/text-content.txt
+
+          cp "$ROOT/Bin/Resources/docTemplates/m3d.xml" native-structure/m3d-template.xml
+          cp "$ROOT/Bin/Resources/docTemplates/a3d.xml" native-structure/a3d-template.xml
+          cp "$ROOT/Bin/Resources/docTemplates/frw.xml" native-structure/frw-template.xml
+          cp "$ROOT/Bin/Resources/docTemplates/cdw.xml" native-structure/cdw-template.xml
+          cp "$ROOT/Bin/Resources/byModules/k3DConverters_res.xml" native-structure/k3DConverters_res.xml
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: 7075975-direct-step-to-m3d
-          path: direct-out/
+          name: 7075975-native-container-structure
+          path: native-structure/
           if-no-files-found: error
