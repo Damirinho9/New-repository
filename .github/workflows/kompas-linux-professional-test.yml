@@ -7,74 +7,83 @@ on:
       - 'kompas-linux-trigger.txt'
 
 jobs:
-  api5-probe:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  study-native-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-      - name: Install KOMPAS v25 + SDK
+
+      - name: Install X11 and official KOMPAS Study + 3D + SDK
         shell: bash
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y wget ca-certificates gnupg desktop-file-utils file binutils build-essential cmake pkg-config
-          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
-          sudo bash /tmp/ascon.sh || true
-          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
+          sudo apt-get install -y wget ca-certificates xvfb xserver-xephyr openbox unzip procps iproute2 desktop-file-utils
+          sudo bash -c "$(wget -qO- https://repo.ascon.ru/personal/scripts/ascon-personal-deb.sh)"
+          sudo bash -c "$(wget -qO- https://repo.ascon.ru/scripts/ascon-stable-deb.sh)"
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends             ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
-          mkdir -p api5-probe
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y             ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-study-v25 ascon-kompas-sdk-v25
+          dpkg -l 'ascon-kompas*' | tee study-installed.txt
 
-      - name: Inventory API5 headers, samples and runtime symbols
+      - name: Launch KOMPAS Study in nested X11
         shell: bash
+        env:
+          HTTP_PROXY: ''
+          HTTPS_PROXY: ''
+          http_proxy: ''
+          https_proxy: ''
         run: |
           set -euxo pipefail
-          ROOT=/opt/ascon/kompas3d-v25
-          SDK=$ROOT/SDK
-          BIN=$ROOT/Bin
+          Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 &
+          sleep 2
+          DISPLAY=:99 Xephyr :5 -screen 1400x900 -ac > /tmp/xephyr.log 2>&1 &
+          sleep 2
+          DISPLAY=:5 openbox > /tmp/openbox.log 2>&1 &
+          sleep 2
+          DISPLAY=:5 nohup kompas-study-v25 >/tmp/kompas-study.log 2>&1 &
+          for i in $(seq 1 90); do
+            if ss -ltnp | grep -Eq 'kStudy|kKompas|kHome'; then break; fi
+            sleep 2
+          done
+          ss -ltnp | tee study-sockets.txt
+          ss -ltnp | grep -Eq 'kStudy|kKompas|kHome'
+          pgrep -a -f 'kStudy|kompas-study|kKompas' | tee study-processes.txt || true
+          tail -150 /tmp/kompas-study.log | tee study-app-tail.txt || true
 
-          {
-            echo '=== LoadFromAdditionFormat hits ==='
-            grep -Rni --include='*.h' --include='*.hpp' --include='*.cpp' --include='*.c' --include='*.py'               'LoadFromAdditionFormat' "$SDK" "$ROOT" 2>/dev/null | head -1000 || true
-            echo '=== Document3D hits ==='
-            grep -Rni --include='*.h' --include='*.hpp' --include='*.cpp' --include='*.c'               -E 'Document3D\(|ksDocument3D|GetParamStruct.*Addition|load_format_STEP|ksAdditionFormatParam'               "$SDK" 2>/dev/null | head -2000 || true
-            echo '=== API5 directories ==='
-            find "$SDK" "$ROOT" -type d | grep -Ei 'API5|K3D|3D/API' | sort | head -1000 || true
-            echo '=== API5-looking files ==='
-            find "$SDK" "$ROOT" -type f | grep -Ei 'API5|ksDocument3D|k3d|kompas6|ksapi5|additionformat' | sort | head -2000 || true
-          } > api5-probe/api5-grep.txt
+      - name: Create and reopen native FRW M3D A3D CDW
+        shell: bash
+        env:
+          DISPLAY: :5
+          KOMPAS_DIR: /opt/ascon/kompas3d-v25
+        run: |
+          set -euxo pipefail
+          rm -rf kompas-linux/study-smoke
+          python3 kompas-linux/build_native.py | tee study-builder.stdout.txt
+          test -s kompas-linux/study-smoke/study-summary.json
+          for f in             kompas-linux/study-smoke/smoke.frw             kompas-linux/study-smoke/smoke.m3d             kompas-linux/study-smoke/smoke.a3d             kompas-linux/study-smoke/smoke.cdw; do
+            test -s "$f"
+            unzip -t "$f"
+            sha256sum "$f"
+          done
+          cat kompas-linux/study-smoke/study-summary.json
+          cat kompas-linux/study-smoke/study-smoke.log
+          grep -q '"bodies": 1' kompas-linux/study-smoke/study-summary.json
+          grep -q '"components": 1' kompas-linux/study-smoke/study-summary.json
 
-          {
-            echo '=== candidate runtime libraries ==='
-            find "$ROOT" -type f \( -name '*.so' -o -name '*.a' \) | sort | while read -r lib; do
-              if nm -D "$lib" 2>/dev/null | grep -Eqi 'Document3D|LoadFromAdditionFormat|ksDocument3D|AdditionFormat'; then
-                echo "===== $lib ====="
-                nm -D "$lib" 2>/dev/null | grep -Ei 'Document3D|LoadFromAdditionFormat|ksDocument3D|AdditionFormat' | head -500 || true
-              fi
-            done
-          } > api5-probe/api5-symbols.txt
-
-          {
-            echo '=== SDK samples mentioning STEP/API5 ==='
-            grep -Rli --include='*.cpp' --include='*.c' --include='*.h' --include='CMakeLists.txt'               -E 'LoadFromAdditionFormat|load_format_STEP|Document3D\(|ksDocument3D' "$SDK" 2>/dev/null | head -300
-          } > api5-probe/sample-files.txt || true
-
-          while read -r src; do
-            [ -f "$src" ] || continue
-            echo "===== $src ====="
-            sed -n '1,1200p' "$src"
-          done < api5-probe/sample-files.txt > api5-probe/sample-content.txt || true
-
-          # Save exact relevant headers, if present.
-          grep -Rli --include='*.h' --include='*.hpp'             -E 'LoadFromAdditionFormat|class.*ksDocument3D|struct.*ksAdditionFormatParam' "$SDK" 2>/dev/null             | head -50 > api5-probe/header-files.txt || true
-          while read -r h; do
-            [ -f "$h" ] || continue
-            echo "===== $h ====="
-            grep -n -B20 -A80 -E 'LoadFromAdditionFormat|ksAdditionFormatParam|load_format_STEP|Document3D' "$h" | head -1000
-          done < api5-probe/header-files.txt > api5-probe/header-excerpts.txt || true
-
-      - uses: actions/upload-artifact@v4
+      - name: Upload native smoke
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: 7075975-api5-probe
-          path: api5-probe/
-          if-no-files-found: error
+          name: 7075975-study-native-smoke
+          path: |
+            kompas-linux/study-smoke/**
+            study-builder.stdout.txt
+            study-installed.txt
+            study-sockets.txt
+            study-processes.txt
+            study-app-tail.txt
+            /tmp/kompas-study.log
+            /tmp/xvfb.log
+            /tmp/xephyr.log
+            /tmp/openbox.log
+          if-no-files-found: ignore
