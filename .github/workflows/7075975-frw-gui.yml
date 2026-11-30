@@ -1,0 +1,254 @@
+name: 7075975 Run A - GUI DXF to native FRW
+
+on:
+  push:
+    branches:
+      - kompas-7075975-native
+    paths:
+      - ".github/workflows/7075975-frw-gui.yml"
+  workflow_dispatch:
+
+jobs:
+  frw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install official KOMPAS v25 GUI
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            wget ca-certificates gnupg desktop-file-utils \
+            xvfb openbox xdotool imagemagick x11-utils x11-xserver-utils \
+            mesa-utils libgl1-mesa-dri xclip net-tools iproute2 \
+            libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxkbcommon-x11-0
+          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
+          sudo bash /tmp/ascon.sh || true
+          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' \
+            | sudo tee /etc/apt/sources.list.d/ascon.list
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+          mkdir -p native_input native_out evidence
+
+      - name: Generate mechanism DXF from existing K-4 calculation
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import math
+          from pathlib import Path
+          out=Path("native_input/mechanism.dxf")
+          ents=[]
+          def line(a,b,layer="MECH"):
+              ents.extend(["0","LINE","8",layer,"10",f"{a[0]:.6f}","20",f"{a[1]:.6f}","30","0",
+                           "11",f"{b[0]:.6f}","21",f"{b[1]:.6f}","31","0"])
+          def circle(p,r,layer="JOINT"):
+              ents.extend(["0","CIRCLE","8",layer,"10",f"{p[0]:.6f}","20",f"{p[1]:.6f}","30","0","40",f"{r:.6f}"])
+          A=(0.,20.); D=(40.,0.)
+          def mech(phi):
+              B=(A[0]+20*math.cos(phi),A[1]+20*math.sin(phi))
+              vx=D[0]-B[0]; vy=D[1]-B[1]; dist=math.hypot(vx,vy)
+              ux=vx/dist; uy=vy/dist
+              aa=(40**2-60**2+dist**2)/(2*dist)
+              hh=math.sqrt(max(0,40**2-aa**2))
+              C=(B[0]+aa*ux-hh*uy,B[1]+aa*uy+hh*ux)
+              E=((C[0]+D[0])/2,(C[1]+D[1])/2)
+              X=((B[0]+C[0])/2,(B[1]+C[1])/2)
+              F=(E[0]+math.sqrt(max(0,45**2-(10-E[1])**2)),10.)
+              return B,C,E,X,F
+          B,C,E,X,F=mech(math.pi/2)
+          for a,b in [(A,B),(B,C),(D,C),(E,F)]: line(a,b)
+          line((42,10),(112,10),"GUIDE")
+          for p in [A,B,C,D,E,X,F]: circle(p,0.8)
+          traj=[mech(2*math.pi*i/180)[3] for i in range(181)]
+          for a,b in zip(traj,traj[1:]): line(a,b,"TRAJECTORY")
+          fs=[mech(2*math.pi*i/180)[4][0] for i in range(181)]
+          fmin=min(fs)
+          disp=[(125+i/2,fs[i]-fmin-25) for i in range(181)]
+          for a,b in zip(disp,disp[1:]): line(a,b,"DISPLACEMENT")
+          eps=1e-4; omega=10*math.pi
+          vel=[]
+          for i in range(181):
+              ph=2*math.pi*i/180
+              v=(mech(ph+eps)[4][0]-mech(ph-eps)[4][0])/(2*eps)*omega
+              vel.append((125+i/2,v/100-55))
+          for a,b in zip(vel,vel[1:]): line(a,b,"VELOCITY")
+          data=["0","SECTION","2","HEADER","9","$ACADVER","1","AC1009","0","ENDSEC",
+                "0","SECTION","2","ENTITIES",*ents,"0","ENDSEC","0","EOF"]
+          out.write_text("\n".join(data)+"\n",encoding="ascii")
+          print(out, out.stat().st_size)
+          PY
+          file native_input/mechanism.dxf
+          sha256sum native_input/mechanism.dxf
+
+      - name: Open DXF in full GUI and save as native FRW
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export DISPLAY=:99
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export QT_OPENGL=software
+          Xvfb :99 -screen 0 1920x1080x24 -ac +extension GLX +render -noreset >evidence/xvfb.log 2>&1 &
+          sleep 2
+          openbox >evidence/openbox.log 2>&1 &
+          sleep 2
+          kompas-v25 >evidence/kompas.out 2>evidence/kompas.err &
+          KPID=$!
+          echo "$KPID" > evidence/kompas.pid
+
+          MAIN=""
+          for i in $(seq 1 90); do
+            sleep 1
+            MAIN=$(xdotool search --onlyvisible --name '^КОМПАС-3Д v25$|^КОМПАС-3D v25$' 2>/dev/null | tail -1 || true)
+            [ -n "$MAIN" ] && break
+          done
+          test -n "$MAIN"
+
+          EULA=""
+          for i in $(seq 1 90); do
+            sleep 1
+            EULA=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
+            [ -n "$EULA" ] && break
+          done
+          if [ -n "$EULA" ]; then
+            eval "$(xdotool getwindowgeometry --shell "$EULA")"
+            xdotool windowfocus --sync "$EULA"
+            xdotool mousemove --sync $((X + WIDTH * 65 / 100)) $((Y + HEIGHT - 42))
+            xdotool click 1
+            sleep 3
+          fi
+
+          xdotool windowactivate --sync "$MAIN"
+          xdotool windowfocus --sync "$MAIN"
+          xdotool key F5 || true
+          sleep 3
+          import -display :99 -window root evidence/01_home.png
+
+          # Open DXF through the real GUI.
+          xdotool key ctrl+o
+          OPEN=""
+          for i in $(seq 1 30); do
+            sleep 1
+            OPEN=$(xdotool search --onlyvisible --name 'Открыть|Выберите.*файл|Open' 2>/dev/null | tail -1 || true)
+            [ -n "$OPEN" ] && break
+          done
+          test -n "$OPEN"
+          eval "$(xdotool getwindowgeometry --shell "$OPEN")"
+          printf '%s' "$GITHUB_WORKSPACE/native_input/mechanism.dxf" | xclip -selection clipboard
+          xdotool windowfocus --sync "$OPEN"
+          xdotool mousemove --sync $((X + WIDTH * 55 / 100)) $((Y + HEIGHT - 55))
+          xdotool click 1
+          xdotool key ctrl+a
+          xdotool key ctrl+v
+          xdotool key Return
+          sleep 8
+
+          # Accept an import options dialog if KOMPAS shows one.
+          for pat in 'DXF|DWG|Параметры.*чтения|Импорт'; do
+            W=$(xdotool search --onlyvisible --name "$pat" 2>/dev/null | tail -1 || true)
+            if [ -n "$W" ]; then
+              xdotool windowfocus --sync "$W"
+              xdotool key Return
+              sleep 6
+            fi
+          done
+
+          LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+          if [ -n "$LIC" ]; then
+            xdotool windowfocus --sync "$LIC"
+            xdotool key Escape || true
+            sleep 2
+          fi
+          xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee evidence/windows-after-open.txt || true
+          import -display :99 -window root evidence/02_dxf_open.png
+
+          # Save As native FRW.
+          xdotool windowfocus --sync "$MAIN"
+          xdotool key ctrl+shift+s
+          SAVE=""
+          for i in $(seq 1 30); do
+            sleep 1
+            SAVE=$(xdotool search --onlyvisible --name 'Укажите имя файла для записи|Сохранить как|Save As' 2>/dev/null | tail -1 || true)
+            [ -n "$SAVE" ] && break
+          done
+          test -n "$SAVE"
+          eval "$(xdotool getwindowgeometry --shell "$SAVE")"
+          printf '%s' "$GITHUB_WORKSPACE/native_out/01_Кинематический_механизм.frw" | xclip -selection clipboard
+          xdotool windowfocus --sync "$SAVE"
+          xdotool mousemove --sync $((X + WIDTH * 55 / 100)) $((Y + HEIGHT - 55))
+          xdotool click 1
+          xdotool key ctrl+a
+          xdotool key ctrl+v
+          import -display :99 -window root evidence/03_save_as.png
+          xdotool key Return
+          sleep 8
+
+          # Handle optional confirmation/license dialogs.
+          CONF=$(xdotool search --onlyvisible --name 'Подтверждение|Confirm|Предупреждение' 2>/dev/null | tail -1 || true)
+          if [ -n "$CONF" ]; then
+            xdotool windowfocus --sync "$CONF"; xdotool key Return; sleep 3
+          fi
+          LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+          if [ -n "$LIC" ]; then
+            xdotool windowfocus --sync "$LIC"; xdotool key Escape || true; sleep 2
+          fi
+
+          xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee evidence/windows-after-save.txt || true
+          import -display :99 -window root evidence/04_after_save.png
+          test -s native_out/01_Кинематический_механизм.frw
+          file native_out/01_Кинематический_механизм.frw | tee evidence/file-type.txt
+          sha256sum native_out/01_Кинематический_механизм.frw | tee evidence/sha256.txt
+          unzip -t native_out/01_Кинематический_механизм.frw >evidence/unzip-test.txt 2>&1 || true
+
+          # Close and reopen the saved FRW through GUI.
+          xdotool windowfocus --sync "$MAIN"
+          xdotool key ctrl+w || true
+          sleep 3
+          xdotool key ctrl+o
+          OPEN2=""
+          for i in $(seq 1 30); do
+            sleep 1
+            OPEN2=$(xdotool search --onlyvisible --name 'Открыть|Выберите.*файл|Open' 2>/dev/null | tail -1 || true)
+            [ -n "$OPEN2" ] && break
+          done
+          test -n "$OPEN2"
+          eval "$(xdotool getwindowgeometry --shell "$OPEN2")"
+          printf '%s' "$GITHUB_WORKSPACE/native_out/01_Кинематический_механизм.frw" | xclip -selection clipboard
+          xdotool windowfocus --sync "$OPEN2"
+          xdotool mousemove --sync $((X + WIDTH * 55 / 100)) $((Y + HEIGHT - 55))
+          xdotool click 1
+          xdotool key ctrl+a
+          xdotool key ctrl+v
+          xdotool key Return
+          sleep 8
+          LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+          if [ -n "$LIC" ]; then
+            xdotool windowfocus --sync "$LIC"; xdotool key Escape || true; sleep 2
+          fi
+          ERR=$(xdotool search --onlyvisible --name 'Ошибка|Error' 2>/dev/null | tail -1 || true)
+          test -z "$ERR"
+          xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee evidence/windows-after-reopen.txt || true
+          import -display :99 -window root evidence/05_reopened_frw.png
+          echo 'RESULT=PASS_GUI_DXF_TO_NATIVE_FRW_REOPENED' | tee evidence/result.txt
+
+      - name: Strict FRW gate
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test -s native_out/01_Кинематический_механизм.frw
+          test $(stat -c%s native_out/01_Кинематический_механизм.frw) -gt 1000
+          grep -q '^RESULT=PASS_GUI_DXF_TO_NATIVE_FRW_REOPENED$' evidence/result.txt
+          test -s evidence/05_reopened_frw.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7075975-run-a-native-frw
+          path: |
+            native_out/**
+            native_input/mechanism.dxf
+            evidence/**
+          if-no-files-found: error
