@@ -1,4 +1,4 @@
-name: KOMPAS 7075975 native import probe
+name: KOMPAS 7075975 native final builder
 
 on:
   pull_request:
@@ -10,7 +10,7 @@ on:
 jobs:
   native:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
 
@@ -27,117 +27,45 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
           dpkg -l 'ascon-kompas*' | tee installed.txt
 
-      - name: Decode STEP input
+      - name: Launch KOMPAS Invisible and build all native documents
         shell: bash
         run: |
           set -euxo pipefail
-          mkdir -p input native-out
-          cat native7075975/workpiece.step.b64.* | tr -d '\r\n' | base64 -d > input/workpiece.step
-          test -s input/workpiece.step
-          sha256sum input/workpiece.step | tee input-sha256.txt
-
-      - name: Start KOMPAS and ConvertFromAdditionFormat
-        shell: bash
-        run: |
-          set -euxo pipefail
+          rm -rf native-out
+          mkdir -p native-out
           BIN=/opt/ascon/kompas3d-v25/Bin
           export PYTHONPATH="$BIN"
           ln -sf "$BIN/ksinvisible" /tmp/kKompas
           xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac" /tmp/kKompas -automation >kompas.out 2>kompas.err &
           WRAPPER_PID=$!
           KP=""
-          for i in $(seq 1 50); do
+          for i in $(seq 1 60); do
             sleep 1
             KP=$(pgrep -x kKompas | head -1 || true)
             [ -n "$KP" ] && break
           done
           [ -n "$KP" ] || { cat kompas.err; exit 2; }
-          for i in $(seq 1 50); do
+          for i in $(seq 1 60); do
             sleep 1
             ss -ltnp > sockets.txt || true
             grep -q kKompas sockets.txt && break
           done
           grep -q kKompas sockets.txt || { cat kompas.err; exit 3; }
-
-          python3 - <<'PY' | tee import-result.txt
-          from pathlib import Path
-          import hashlib, inspect, traceback
-          import ksapi
-          from constants import constants as c
-
-          def require(x,msg):
-              if not x: raise RuntimeError(msg)
-              return x
-
-          app=require(ksapi.GetKompas(),"GetKompas returned None")
-          print("APP",app.GetApplicationName(True),app.GetBuildNumber())
-          print("CONST_OBJECT",getattr(c,"ksObjectAdditionConvertParameters",None))
-          print("CONST_STEP",getattr(c,"ksConverterFromSTEP",None))
-
-          docs=app.GetDocuments()
-          doc=require(docs.AddWithDefaultSettings(c.ksDocumentPart, True),"create part")
-          src=Path("input/workpiece.step").resolve()
-          out=Path("native-out/02_workpiece_probe.m3d").resolve()
-
-          try:
-              d1=require(ksapi.IKompasDocument1(doc),"IKompasDocument1")
-              raw=require(d1.GetInterface(c.ksObjectAdditionConvertParameters),"addition params raw")
-              param=require(ksapi.IAdditionConvertParameters(raw),"IAdditionConvertParameters")
-              print("PARAM_METHODS",[n for n in dir(param) if any(k in n.lower() for k in ("format","stitch","save","component","clear"))])
-              if hasattr(param,"Clear"): print("CLEAR",param.Clear())
-              if hasattr(param,"SetFormat"):
-                  param.SetFormat(c.ksConverterFromSTEP)
-                  print("FORMAT_SET",param.GetFormat() if hasattr(param,"GetFormat") else "no getter")
-              else:
-                  raise RuntimeError("SetFormat absent")
-
-              d31=require(ksapi.IKompasDocument3D1(doc),"IKompasDocument3D1")
-              ok=d31.ConvertFromAdditionFormat(str(src),param)
-              print("CONVERT",ok)
-              require(ok,"ConvertFromAdditionFormat false")
-
-              d3=require(ksapi.IKompasDocument3D(doc),"IKompasDocument3D")
-              print("REBUILD",d3.CompleteRebuildDocument())
-              top=require(d3.GetTopPart(),"top")
-              bodies=ksapi.IFeature(top).GetResultBodies()
-              print("BODIES",len(bodies))
-              require(len(bodies)>0,"no bodies")
-              for i,b in enumerate(bodies):
-                  print("BODY",i,"solid",b.IsSolid(),"gabarit",b.GetGabarit(0.,0.,0.,0.,0.,0.))
-
-              ok2=doc.SaveAs(str(out))
-              print("SAVEAS",ok2)
-              require(ok2 and out.exists() and out.stat().st_size>0,"M3D not saved")
-              data=out.read_bytes()
-              print("OUT_SIZE",len(data),"HEAD",data[:4],"SHA256",hashlib.sha256(data).hexdigest())
-              require(data[:2]==b"PK","not native KOMPAS container")
-              doc.Close(c.kdDoNotSaveChanges)
-
-              reopened=require(docs.Open(str(out),True,False),"reopen native")
-              rd3=require(ksapi.IKompasDocument3D(reopened),"reopen d3")
-              rtop=require(rd3.GetTopPart(),"reopen top")
-              rb=ksapi.IFeature(rtop).GetResultBodies()
-              print("REOPEN_BODIES",len(rb),"REBUILD",rd3.CompleteRebuildDocument())
-              require(len(rb)>0,"native reopen no bodies")
-              reopened.Close(c.kdDoNotSaveChanges)
-              print("IMPORT_STEP=PASS")
-          except Exception:
-              traceback.print_exc()
-              try: doc.Close(c.kdDoNotSaveChanges)
-              except Exception: pass
-              raise
-          PY
+          python3 native7075975/build_native.py | tee native-builder.log
           kill "$WRAPPER_PID" 2>/dev/null || true
+          find native-out -maxdepth 1 -type f -printf '%f %s\n' | sort | tee native-files.txt
+          test -s native-out/native_manifest.json
+          grep -q 'NATIVE_BUILD=PASS' native-builder.log
 
-      - name: Upload probe
+      - name: Upload native deliverables
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: kompas-7075975-convertfromaddition
+          name: 7075975-KOMPAS-native
           path: |
             native-out/**
-            import-result.txt
-            input-sha256.txt
+            native-builder.log
+            native-files.txt
             installed.txt
             kompas.out
             kompas.err
