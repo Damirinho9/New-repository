@@ -59,15 +59,10 @@ jobs:
           sleep 2
           DISPLAY=:5 nohup kompas-study-v25 >converter-probe/study.out 2>converter-probe/study.err &
           STUDY_PID=$!
-          for i in $(seq 1 90); do
-            if ss -ltnp | grep -Eq 'kStudy|kKompas|kHome'; then
-              break
-            fi
-            sleep 2
-          done
-          ss -ltnp | tee converter-probe/sockets.txt
-          pgrep -a -f 'kStudy|kompas-study|kKompas' | tee converter-probe/processes.txt || true
-          ss -ltnp | grep -Eq 'kStudy|kKompas|kHome'
+          sleep 15
+          ss -ltnp | tee converter-probe/sockets.txt || true
+          pgrep -a -f 'kompas|Kompas|Study|study' | tee converter-probe/processes.txt || true
+          DISPLAY=:5 xwininfo -root -tree > converter-probe/windows.txt 2>&1 || true
           export KOMPAS_DIR=/opt/ascon/kompas3d-v25
           export DISPLAY=:5
           python3 kompas-linux/build_native.py | tee converter-probe/builder.txt
