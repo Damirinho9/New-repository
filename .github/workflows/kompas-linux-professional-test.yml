@@ -9,7 +9,7 @@ on:
 jobs:
   kompas:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -18,85 +18,103 @@ jobs:
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y wget ca-certificates gnupg xvfb openbox net-tools iproute2 libxcb-res0 libxcb-dri2-0 libxcb-xkb1
+          sudo apt-get install -y wget ca-certificates gnupg xvfb openbox net-tools iproute2             libxcb-res0 libxcb-dri2-0 libxcb-xkb1
           wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
           sudo bash /tmp/ascon.sh || true
           echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends             ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
           dpkg -l 'ascon-kompas*' | tee installed.txt
 
-      - name: Inspect SDK import/converter APIs
-        shell: bash
-        run: |
-          set -euxo pipefail
-          BIN=/opt/ascon/kompas3d-v25/Bin
-          SDK=/opt/ascon/kompas3d-v25/SDK
-          {
-            echo '=== Python binding files ==='
-            ls -la "$BIN" | grep -Ei 'api|constant|convert' || true
-            echo '=== ksapi Converter symbols ==='
-            grep -nEi 'class IConverter|def GetConverter|def Converter|def Convert|LoadFromAdditionFormat|AdditionFormat|STEP' "$BIN/ksapi.py" | head -300 || true
-            echo '=== constants STEP/import ==='
-            grep -nEi 'STEP|AdditionFormat|load_format|format_STEP' "$BIN/constants.py" | head -300 || true
-            echo '=== other python modules ==='
-            find "$BIN" -maxdepth 1 -type f -name '*.py' -printf '%f\n' | sort
-            echo '=== SDK docs hits ==='
-            grep -RniE 'LoadFromAdditionFormat|load_format_STEP|IConverter|Converter.Convert|STEP.*откры' "$SDK" 2>/dev/null | head -300 || true
-          } | tee sdk-import-diagnostic.txt
-
-      - name: Launch KOMPAS and introspect runtime
+      - name: Launch Invisible as kKompas and create native FRW
         shell: bash
         run: |
           set -euxo pipefail
           BIN=/opt/ascon/kompas3d-v25/Bin
           export PYTHONPATH="$BIN"
           ln -sf "$BIN/ksinvisible" /tmp/kKompas
-          xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac" /tmp/kKompas -automation >kompas-live.out 2>kompas-live.err &
+
+          xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac"             /tmp/kKompas -automation >kompas-live.out 2>kompas-live.err &
           WRAPPER_PID=$!
+
           KP=""
-          for i in $(seq 1 50); do
+          for i in $(seq 1 40); do
             sleep 1
             KP=$(pgrep -x kKompas | head -1 || true)
             [ -n "$KP" ] && break
           done
-          [ -n "$KP" ] || { cat kompas-live.err; exit 2; }
+          echo "KPID=$KP" | tee kompas-pid.txt
+          if [ -z "$KP" ]; then
+            ps aux | grep -E 'kKompas|ksinvisible' || true
+            cat kompas-live.err || true
+            exit 2
+          fi
+          ps -o pid,comm,args -p "$KP" | tee process-ps.txt
+
           for i in $(seq 1 50); do
             sleep 1
             ss -ltnp > kompas-sockets.txt || true
-            grep -q kKompas kompas-sockets.txt && break
+            if grep -q "kKompas" kompas-sockets.txt; then break; fi
           done
-          grep -q kKompas kompas-sockets.txt || { cat kompas-live.err; exit 3; }
+          cat kompas-sockets.txt
+          if ! grep -q "kKompas" kompas-sockets.txt; then
+            cat kompas-live.err || true
+            exit 3
+          fi
 
-          python3 - <<'PY' | tee runtime-api.txt
-          import inspect, ksapi
-          app=ksapi.GetKompas()
-          print("APP",app,app.GetApplicationName(True),app.GetBuildNumber())
-          names=[n for n in dir(app) if any(k in n.lower() for k in ("convert","import","format","document","application"))]
-          print("APP_NAMES")
-          for n in names: print(n)
-          for clsname in ("IApplication","IConverter","IKompasDocument3D"):
-              cls=getattr(ksapi,clsname,None)
-              print("\nCLASS",clsname,cls)
-              if cls:
-                  for n in dir(cls):
-                      if any(k in n.lower() for k in ("convert","import","format","open","load","save")):
-                          print(" ",n)
-                          try: print("   ",inspect.signature(getattr(cls,n)))
-                          except Exception as e: print("   sigerr",e)
+          python3 - <<'PY' | tee api-result.txt
+          import pathlib, hashlib
+          import ksapi
+          from constants import constants as c
+
+          app = ksapi.GetKompas()
+          print("APP_OBJ=", app)
+          if app is None:
+              raise SystemExit("GetKompas returned None")
+          print("APP_NAME=", app.GetApplicationName(True))
+          print("BUILD=", app.GetBuildNumber())
+
+          doc=app.GetDocuments().Add(c.ksDocumentFragment, True)
+          if doc is None:
+              raise SystemExit("Could not create fragment")
+          d2=ksapi.IKompasDocument2D(doc)
+          view=d2.GetViewsAndLayersManager().GetViews().GetActiveView()
+          dc=ksapi.IDrawingContainer(view)
+
+          s=dc.GetLineSegments().Add()
+          s.SetX1(0.0); s.SetY1(0.0); s.SetX2(15.0); s.SetY2(0.0)
+          s.SetStyle(c.ksCSNormal)
+          if not s.Update():
+              raise SystemExit("Line Update failed")
+
+          out=str(pathlib.Path("smoke_native.frw").resolve())
+          ok=doc.SaveAs(out)
+          print("SAVE=",ok)
+          p=pathlib.Path(out)
+          print("EXISTS=",p.exists())
+          if not p.exists():
+              raise SystemExit("FRW was not created")
+          print("SIZE=",p.stat().st_size)
+          print("SHA256=",hashlib.sha256(p.read_bytes()).hexdigest())
+          print("HEAD=",p.read_bytes()[:4])
+          if p.read_bytes()[:2] != b"PK":
+              raise SystemExit("Not a native modern KOMPAS container")
           PY
+
           kill "$WRAPPER_PID" 2>/dev/null || true
 
-      - name: Upload diagnostic
+      - name: Upload native smoke test
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: kompas-7075975-sdk-diagnostic
+          name: kompas-native-smoke
           path: |
+            smoke_native.frw
             installed.txt
-            sdk-import-diagnostic.txt
-            runtime-api.txt
             kompas-live.out
             kompas-live.err
             kompas-sockets.txt
+            kompas-pid.txt
+            process-ps.txt
+            api-result.txt
           if-no-files-found: ignore
