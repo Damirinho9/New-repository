@@ -7,91 +7,74 @@ on:
       - 'kompas-linux-trigger.txt'
 
 jobs:
-  c3d-step:
+  api5-probe:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install and start official C3D Web Service
+      - name: Install KOMPAS v25 + SDK
         shell: bash
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y wget ca-certificates gnupg curl jq net-tools file
+          sudo apt-get install -y wget ca-certificates gnupg desktop-file-utils file binutils build-essential cmake pkg-config
           wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
           sudo bash /tmp/ascon.sh || true
           echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends c3dwebservice
-          mkdir -p c3d-step input /tmp/c3d-cache /tmp/c3d-models
-          cat native7075975/workpiece.step.b64.* | tr -d '\r\n' | base64 -d > input/workpiece.step
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends             ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+          mkdir -p api5-probe
 
-          cat >/tmp/c3d-config.json <<'JSON'
-          {
-            "Connection":{"Host":"127.0.0.1","Port":"12345","CORS":[],"TLS":{"KeyPath":"","CertPath":""},"AuthHeader":""},
-            "Api":{"Host":"127.0.0.1","Port":"12344"},
-            "Plugins":[
-              {"LibPath":"/opt/c3d/gfx/plugins/c3dimport","Attrs":[
-                {"Key":"signature","Value":""},{"Key":"key","Value":""},{"Key":"visual_sag","Value":"1.00"}
-              ],"Extensions":["c3d","stp","obj","jt"]}
-            ],
-            "Cache":{"Directory":"/tmp/c3d-cache","GeometryDirectoryLevels":2},
-            "LocalStoreDir":"/tmp/c3d-models",
-            "DemoModels":[],
-            "License":{"Key":"","Sign":""}
-          }
-          JSON
-          cp input/workpiece.step /tmp/c3d-models/workpiece.step
-          c3dservice run --config /tmp/c3d-config.json >c3d-step/service.out 2>c3d-step/service.err &
-          echo $! >c3d-step/pid.txt
-          for i in $(seq 1 20); do
-            sleep 1
-            curl -fsS http://127.0.0.1:12344/v1/monitor/status >/dev/null && break || true
-          done
-          curl -sS -i http://127.0.0.1:12344/v1/service/info | tee c3d-step/service-info.txt
-
-      - name: Submit real STEP by local store and base64
+      - name: Inventory API5 headers, samples and runtime symbols
         shell: bash
-        continue-on-error: true
         run: |
-          set +e
-          echo '=== build-cache local file ===' | tee c3d-step/actions.txt
-          c3dservice build-cache --config /tmp/c3d-config.json --file workpiece.step >>c3d-step/actions.txt 2>&1
-          echo "BUILD_CACHE_RC=$?" >>c3d-step/actions.txt
+          set -euxo pipefail
+          ROOT=/opt/ascon/kompas3d-v25
+          SDK=$ROOT/SDK
+          BIN=$ROOT/Bin
 
-          B64=$(base64 -w0 input/workpiece.step)
-          for builder in stp step c3d c3dimport; do
-            echo "=== POST builder=$builder ===" >>c3d-step/actions.txt
-            BODY=$(jq -n --arg b "$builder" --arg f "$B64" '{builder:$b,fileContent:$f}')
-            RESP=$(curl -sS -w '\nHTTP=%{http_code}\n' -H 'Content-Type: application/json' -d "$BODY" http://127.0.0.1:12344/v1/cache/geometry)
-            echo "$RESP" >>c3d-step/actions.txt
-          done
-
-          sleep 3
-          echo '=== cache tree ===' >c3d-step/cache-tree.txt
-          find /tmp/c3d-cache -type f -printf '%p %s\n' | sort >>c3d-step/cache-tree.txt || true
-          echo '=== model tree ===' >c3d-step/model-tree.txt
-          find /tmp/c3d-models -type f -printf '%p %s\n' | sort >>c3d-step/model-tree.txt || true
-
-          mkdir -p c3d-step/cache-copy
-          cp -a /tmp/c3d-cache/. c3d-step/cache-copy/ 2>/dev/null || true
           {
-            find /tmp/c3d-cache -type f -print0 2>/dev/null | while IFS= read -r -d '' p; do
-              echo "===== $p ====="
-              file "$p" || true
-              xxd -l 64 "$p" || true
-              strings -a "$p" | head -100 || true
+            echo '=== LoadFromAdditionFormat hits ==='
+            grep -Rni --include='*.h' --include='*.hpp' --include='*.cpp' --include='*.c' --include='*.py'               'LoadFromAdditionFormat' "$SDK" "$ROOT" 2>/dev/null | head -1000 || true
+            echo '=== Document3D hits ==='
+            grep -Rni --include='*.h' --include='*.hpp' --include='*.cpp' --include='*.c'               -E 'Document3D\(|ksDocument3D|GetParamStruct.*Addition|load_format_STEP|ksAdditionFormatParam'               "$SDK" 2>/dev/null | head -2000 || true
+            echo '=== API5 directories ==='
+            find "$SDK" "$ROOT" -type d | grep -Ei 'API5|K3D|3D/API' | sort | head -1000 || true
+            echo '=== API5-looking files ==='
+            find "$SDK" "$ROOT" -type f | grep -Ei 'API5|ksDocument3D|k3d|kompas6|ksapi5|additionformat' | sort | head -2000 || true
+          } > api5-probe/api5-grep.txt
+
+          {
+            echo '=== candidate runtime libraries ==='
+            find "$ROOT" -type f \( -name '*.so' -o -name '*.a' \) | sort | while read -r lib; do
+              if nm -D "$lib" 2>/dev/null | grep -Eqi 'Document3D|LoadFromAdditionFormat|ksDocument3D|AdditionFormat'; then
+                echo "===== $lib ====="
+                nm -D "$lib" 2>/dev/null | grep -Ei 'Document3D|LoadFromAdditionFormat|ksDocument3D|AdditionFormat' | head -500 || true
+              fi
             done
-          } > c3d-step/cache-inspect.txt
+          } > api5-probe/api5-symbols.txt
 
-          PID=$(cat c3d-step/pid.txt)
-          kill "$PID" 2>/dev/null || true
+          {
+            echo '=== SDK samples mentioning STEP/API5 ==='
+            grep -Rli --include='*.cpp' --include='*.c' --include='*.h' --include='CMakeLists.txt'               -E 'LoadFromAdditionFormat|load_format_STEP|Document3D\(|ksDocument3D' "$SDK" 2>/dev/null | head -300
+          } > api5-probe/sample-files.txt || true
 
-      - name: Upload C3D STEP evidence
-        if: always()
-        uses: actions/upload-artifact@v4
+          while read -r src; do
+            [ -f "$src" ] || continue
+            echo "===== $src ====="
+            sed -n '1,1200p' "$src"
+          done < api5-probe/sample-files.txt > api5-probe/sample-content.txt || true
+
+          # Save exact relevant headers, if present.
+          grep -Rli --include='*.h' --include='*.hpp'             -E 'LoadFromAdditionFormat|class.*ksDocument3D|struct.*ksAdditionFormatParam' "$SDK" 2>/dev/null             | head -50 > api5-probe/header-files.txt || true
+          while read -r h; do
+            [ -f "$h" ] || continue
+            echo "===== $h ====="
+            grep -n -B20 -A80 -E 'LoadFromAdditionFormat|ksAdditionFormatParam|load_format_STEP|Document3D' "$h" | head -1000
+          done < api5-probe/header-files.txt > api5-probe/header-excerpts.txt || true
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: 7075975-c3d-step
-          path: c3d-step/
+          name: 7075975-api5-probe
+          path: api5-probe/
           if-no-files-found: error
