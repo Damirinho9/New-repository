@@ -171,7 +171,7 @@ jobs:
           for attempt in $(seq 1 8); do
             xdotool windowactivate "$MAIN" || true
             xdotool windowfocus "$MAIN" || true
-            xdotool mousemove --window "$MAIN" 60 85
+            xdotool mousemove --window "$MAIN" 65 100
             xdotool click 1
             sleep 3
             CAND=$(xdotool getactivewindow)
