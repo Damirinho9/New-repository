@@ -156,9 +156,10 @@ jobs:
           sleep 3
           import -display :99 -window root evidence/01_home.png
 
-          # Click the home-screen "Открыть..." link.
-          xdotool mousemove --window "$MAIN" 70 100
-          xdotool click 1
+          # EULA is no longer modal. Invoke the native Open command directly.
+          xdotool windowactivate "$MAIN" || true
+          xdotool windowfocus "$MAIN" || true
+          xdotool key --window "$MAIN" ctrl+o
           sleep 3
           OPEN=$(xdotool getactivewindow)
           echo "OPEN=$OPEN" | tee evidence/open-window.txt
@@ -228,12 +229,12 @@ jobs:
           sha256sum native_out/mechanism.frw | tee evidence/sha256.txt
           cp native_out/mechanism.frw "native_out/01_Кинематический_механизм.frw"
 
-          # Reopen the exact native file from the home screen.
+          # Reopen the exact native file.
           xdotool windowfocus "$MAIN" || true
-          xdotool key ctrl+w || true
+          xdotool key --window "$MAIN" ctrl+w || true
           sleep 3
-          xdotool mousemove --window "$MAIN" 70 100
-          xdotool click 1
+          xdotool windowfocus "$MAIN" || true
+          xdotool key --window "$MAIN" ctrl+o
           sleep 3
           OPEN2=$(xdotool getactivewindow)
           test "$OPEN2" != "$MAIN"
