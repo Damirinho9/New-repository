@@ -136,7 +136,7 @@ jobs:
           xdotool getwindowname "$OPEN" | tee evidence/open-title.txt || true
           if [ "$OPEN" = "$MAIN" ]; then
             # Fallback through File menu: click "Файл", choose the second command "Открыть".
-            xdotool mousemove --window "$MAIN" --sync 18 12
+            xdotool mousemove --window "$MAIN" --sync 18 29
             xdotool click 1
             sleep 1
             xdotool key Down
