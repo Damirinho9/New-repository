@@ -1,1 +1,1 @@
-7075975 direct STEP to M3D test with GetFilter command
+7075975 direct libk3DConverters STEP to M3D test
