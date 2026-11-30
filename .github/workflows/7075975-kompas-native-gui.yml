@@ -1,0 +1,227 @@
+name: 7075975 KOMPAS GUI native FRW
+
+on:
+  push:
+    branches: [kompas-7075975-native]
+    paths:
+      - '.github/workflows/7075975-kompas-native-gui.yml'
+      - 'native7075975/**'
+  workflow_dispatch:
+
+jobs:
+  frw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install KOMPAS v25 GUI and helpers
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y wget ca-certificates gnupg desktop-file-utils \
+            xvfb openbox xdotool imagemagick x11-utils x11-xserver-utils xclip \
+            mesa-utils libgl1-mesa-dri libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxkbcommon-x11-0 \
+            python3-pip unzip
+          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
+          sudo bash /tmp/ascon.sh || true
+          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
+          sudo apt-get update || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+          python3 -m pip install --break-system-packages -q ezdxf
+          mkdir -p native_gui/out native_gui/evidence
+
+      - name: Generate mechanism DXF from verified calculations
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import math
+          import ezdxf
+          from pathlib import Path
+
+          A=(0.0,20.0); D=(40.0,0.0)
+          def mech(phi):
+              B=(A[0]+20*math.cos(phi),A[1]+20*math.sin(phi))
+              vx=D[0]-B[0]; vy=D[1]-B[1]; dist=math.hypot(vx,vy)
+              ux=vx/dist; uy=vy/dist
+              aa=(40**2-60**2+dist**2)/(2*dist)
+              hh=math.sqrt(max(0.0,40**2-aa**2))
+              C=(B[0]+aa*ux-hh*uy,B[1]+aa*uy+hh*ux)
+              E=((C[0]+D[0])/2,(C[1]+D[1])/2)
+              X=((B[0]+C[0])/2,(B[1]+C[1])/2)
+              F=(E[0]+math.sqrt(max(0.0,45**2-(10-E[1])**2)),10.0)
+              return B,C,E,X,F
+
+          phi=math.pi/2
+          B,C,E,X,F=mech(phi)
+          doc=ezdxf.new('R2010')
+          doc.units=4
+          ms=doc.modelspace()
+          for layer,col in [('MECHANISM',7),('TRAJECTORY',5),('GUIDE',8),('POINTS',3),('PLOTS',7)]:
+              doc.layers.new(layer,dxfattribs={'color':col})
+          for a,b in [(A,B),(B,C),(D,C),(E,F)]:
+              ms.add_line(a,b,dxfattribs={'layer':'MECHANISM'})
+          for n,q in [('A',A),('B',B),('C',C),('D',D),('E',E),('F',F),('X',X)]:
+              ms.add_circle(q,1,dxfattribs={'layer':'POINTS'})
+              ms.add_text(n,dxfattribs={'height':2,'insert':(q[0]+2,q[1]+2),'layer':'POINTS'})
+          tr=[]; disp=[]; vel=[]
+          eps=1e-5
+          for i in range(361):
+              p=2*math.pi*i/360
+              _,_,_,x,f=mech(p)
+              tr.append(x)
+              disp.append(f[0])
+              vp=(mech(p+eps)[4][0]-mech(p-eps)[4][0])/(2*eps)*10*math.pi
+              vel.append(vp)
+          fmin=min(disp)
+          ms.add_lwpolyline(tr,close=True,dxfattribs={'layer':'TRAJECTORY'})
+          ms.add_line((45,10),(110,10),dxfattribs={'layer':'GUIDE'})
+          ms.add_lwpolyline([(125+i/4,disp[i]-fmin) for i in range(361)],dxfattribs={'layer':'PLOTS'})
+          ms.add_lwpolyline([(125+i/4,vel[i]/100-35) for i in range(361)],dxfattribs={'layer':'PLOTS'})
+          out=Path('native_gui/mechanism.dxf')
+          doc.saveas(out)
+          print(out.resolve(), out.stat().st_size)
+          PY
+
+      - name: Open DXF in full KOMPAS GUI and save native FRW
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export DISPLAY=:99
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export QT_OPENGL=software
+          Xvfb :99 -screen 0 1920x1080x24 -ac +extension GLX +render -noreset >native_gui/evidence/xvfb.log 2>&1 &
+          sleep 2
+          openbox >native_gui/evidence/openbox.log 2>&1 &
+          sleep 2
+          kompas-v25 >native_gui/evidence/kompas.out 2>native_gui/evidence/kompas.err &
+          echo $! > native_gui/evidence/kompas.pid
+
+          MAIN=""
+          for i in $(seq 1 90); do
+            sleep 1
+            MAIN=$(xdotool search --onlyvisible --name '^КОМПАС-3D v25$' 2>/dev/null | tail -1 || true)
+            [ -n "$MAIN" ] && break
+          done
+          test -n "$MAIN"
+          echo "MAIN=$MAIN" | tee native_gui/evidence/main.txt
+
+          EULA=""
+          for i in $(seq 1 90); do
+            sleep 1
+            EULA=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
+            [ -n "$EULA" ] && break
+          done
+          if [ -n "$EULA" ]; then
+            eval "$(xdotool getwindowgeometry --shell "$EULA")"
+            xdotool windowfocus --sync "$EULA"
+            xdotool mousemove --sync $((X + WIDTH*65/100)) $((Y + HEIGHT - 42))
+            xdotool click 1
+            sleep 3
+          fi
+
+          xdotool windowactivate --sync "$MAIN"
+          xdotool windowfocus --sync "$MAIN"
+          xdotool key F5 || true
+          sleep 2
+          import -display :99 -window root native_gui/evidence/01_home.png
+
+          # Open DXF through the native file dialog.
+          xdotool key ctrl+o
+          sleep 3
+          import -display :99 -window root native_gui/evidence/02_open_dialog.png
+          OPEN=$(xdotool search --onlyvisible --name 'Открыть|Open' 2>/dev/null | tail -1 || true)
+          echo "OPEN=$OPEN" | tee native_gui/evidence/open-window.txt
+          [ -n "$OPEN" ] && xdotool windowfocus --sync "$OPEN" || true
+          DXF="$(pwd)/native_gui/mechanism.dxf"
+          printf '%s' "$DXF" | xclip -selection clipboard
+          # QFileDialog filename field location in the verified 1920x1080 GUI.
+          xdotool mousemove --sync 890 706
+          xdotool click 1
+          xdotool key ctrl+a
+          xdotool key ctrl+v
+          sleep 1
+          xdotool key Return
+          sleep 7
+
+          # Accept default DXF import parameters if a modal importer is present.
+          xdotool key Return || true
+          sleep 7
+          LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+          if [ -n "$LIC" ]; then
+            xdotool windowfocus --sync "$LIC"
+            xdotool key Escape || true
+            sleep 2
+          fi
+          xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee native_gui/evidence/windows-after-open.txt || true
+          import -display :99 -window root native_gui/evidence/03_after_dxf_open.png
+
+          # Save As a native fragment.
+          OUT="$(pwd)/native_gui/out/01_Кинематический_механизм.frw"
+          xdotool windowfocus --sync "$MAIN"
+          xdotool key ctrl+shift+s || true
+          sleep 3
+          import -display :99 -window root native_gui/evidence/04_save_as_dialog.png
+          SAVE=$(xdotool search --onlyvisible --name 'Укажите имя файла для записи|Сохранить|Save' 2>/dev/null | tail -1 || true)
+          echo "SAVE=$SAVE" | tee native_gui/evidence/save-window.txt
+          [ -n "$SAVE" ] && xdotool windowfocus --sync "$SAVE" || true
+          printf '%s' "$OUT" | xclip -selection clipboard
+          xdotool mousemove --sync 900 707
+          xdotool click 1
+          xdotool key ctrl+a
+          xdotool key ctrl+v
+          sleep 1
+          xdotool key Return
+          sleep 7
+          LIC2=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+          echo "LICENSE_AFTER_SAVE=$LIC2" | tee native_gui/evidence/license-after-save.txt
+          if [ -n "$LIC2" ]; then
+            xdotool windowfocus --sync "$LIC2"
+            xdotool key Escape || true
+            sleep 2
+          fi
+          import -display :99 -window root native_gui/evidence/05_after_save.png
+          xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee native_gui/evidence/windows-after-save.txt || true
+
+          if [ -s "$OUT" ]; then
+            echo "FRW_WRITTEN=YES" | tee native_gui/evidence/result.txt
+            file "$OUT" | tee native_gui/evidence/file-type.txt
+            sha256sum "$OUT" | tee native_gui/evidence/sha256.txt
+            unzip -t "$OUT" | tee native_gui/evidence/unzip-test.txt || true
+
+            # Close and reopen the exact native file using full GUI.
+            xdotool windowfocus --sync "$MAIN"
+            xdotool key ctrl+w || true
+            sleep 2
+            xdotool key ctrl+o
+            sleep 2
+            REOPEN=$(xdotool search --onlyvisible --name 'Открыть|Open' 2>/dev/null | tail -1 || true)
+            [ -n "$REOPEN" ] && xdotool windowfocus --sync "$REOPEN" || true
+            printf '%s' "$OUT" | xclip -selection clipboard
+            xdotool mousemove --sync 890 706
+            xdotool click 1
+            xdotool key ctrl+a
+            xdotool key ctrl+v
+            xdotool key Return
+            sleep 7
+            LIC3=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+            if [ -n "$LIC3" ]; then xdotool windowfocus --sync "$LIC3"; xdotool key Escape || true; sleep 2; fi
+            import -display :99 -window root native_gui/evidence/06_reopened_frw.png
+            echo "REOPEN_ATTEMPTED=YES" >> native_gui/evidence/result.txt
+          else
+            echo "FRW_WRITTEN=NO" | tee native_gui/evidence/result.txt
+            exit 41
+          fi
+
+      - name: Upload FRW and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7075975-native-frw
+          path: |
+            native_gui/out/**
+            native_gui/evidence/**
+            native_gui/mechanism.dxf
+          if-no-files-found: error
