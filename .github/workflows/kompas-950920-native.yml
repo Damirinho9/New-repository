@@ -22,7 +22,7 @@ jobs:
           echo "deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main" | sudo tee /etc/apt/sources.list.d/ascon-personal.list
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ascon-kompas-study-v25
-          sudo apt-get install -y libxcb-res0 libxcb-xkb1 libxcb-xinput0 xserver-xorg-video-dummy openbox dbus-x11
+          sudo apt-get install -y libxcb-res0 libxcb-xkb1 libxcb-xinput0 xserver-xorg-video-dummy openbox dbus-x11 xdotool scrot
           test -x /opt/ascon/kompas3d-v25/Bin/kStudy
           test -f /opt/ascon/kompas3d-v25/Bin/ksapi.py
           test -f /opt/ascon/kompas3d-v25/Libs/ImpExp/libdwgdxfImp.rtw
@@ -111,9 +111,17 @@ jobs:
           echo $! > logs/kstudy-launch.pid
 
           # Do not declare failure before dbus/Qt have had time to spawn the real process.
-          sleep 8
+          sleep 12
+          echo "---- visible windows after 12s ----" | tee logs/windows.txt
+          DISPLAY=:97 xdotool search --onlyvisible --name '.*' 2>/dev/null | while read wid; do
+            printf '%s ' "$wid" >> logs/windows.txt
+            DISPLAY=:97 xdotool getwindowname "$wid" >> logs/windows.txt 2>/dev/null || true
+          done
+          DISPLAY=:97 scrot logs/kstudy-screen-12s.png || true
+          cat logs/windows.txt || true
+
           ready=0
-          for i in $(seq 1 75); do
+          for i in $(seq 1 20); do
             if ss -ltnp 2>/dev/null | grep -q 'kStudy'; then
               ready=1
               break
@@ -125,6 +133,13 @@ jobs:
             sleep 2
           done
 
+          DISPLAY=:97 scrot logs/kstudy-screen-final.png || true
+          echo "---- final visible windows ----" | tee -a logs/windows.txt
+          DISPLAY=:97 xdotool search --onlyvisible --name '.*' 2>/dev/null | while read wid; do
+            printf '%s ' "$wid" >> logs/windows.txt
+            DISPLAY=:97 xdotool getwindowname "$wid" >> logs/windows.txt 2>/dev/null || true
+          done
+          cat logs/windows.txt || true
           echo "---- kStudy process ----"
           pgrep -a kStudy || true
           echo "---- sockets ----"
