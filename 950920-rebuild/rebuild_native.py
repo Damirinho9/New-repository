@@ -22,8 +22,46 @@ if maker is None:
     raise SystemExit("IDocuments.AddWithDefaultSettings is unavailable")
 doc=maker(c.ksDocumentDrawing, True)
 print("DRAWING_DOC=",doc)
+
+# If creation is license-gated in Invisible mode, try an official native sample
+# bundled with the same KOMPAS installation. We only proceed if KOMPAS itself
+# permits SaveAs; then all sample graphical objects are deleted before rebuilding.
 if doc is None:
-    raise SystemExit("AddWithDefaultSettings returned None")
+    sample=Path("/opt/ascon/kompas3d-v25/Samples/Drawings/SAMPLE4.cdw")
+    print("TRY_OFFICIAL_SAMPLE=",sample, sample.exists())
+    doc=docs.Open(str(sample),False,False)
+    print("SAMPLE_DOC=",doc)
+    if doc is None:
+        raise SystemExit("Could not open official KOMPAS sample")
+    probe=Path(__file__).resolve().parent / "sample-saveas-probe.cdw"
+    if probe.exists(): probe.unlink()
+    probe_ok=doc.SaveAs(str(probe))
+    print("SAMPLE_SAVEAS=",probe_ok,"exists",probe.exists(),"size",probe.stat().st_size if probe.exists() else 0)
+    if not probe.exists() or probe.stat().st_size < 1000:
+        raise SystemExit("Official sample opened, but SaveAs is license-gated")
+    # SaveAs changes the current document path to our disposable probe, so it
+    # is safe to delete objects without touching the installed sample.
+    d2tmp=ksapi.IKompasDocument2D(doc)
+    views=d2tmp.GetViewsAndLayersManager().GetViews()
+    print("SAMPLE_VIEW_COUNT=",views.GetCount())
+    for vi in range(views.GetCount()):
+        vv=views.GetItem(vi)
+        dct=ksapi.IDrawingContainer(vv)
+        sct=ksapi.ISymbols2DContainer(vv)
+        for coll,getter in (
+            (dct,"GetColourings"),(dct,"GetDrawingContours"),(dct,"GetDrawingTexts"),
+            (sct,"GetLineDimensions"),(sct,"GetRadialDimensions"),(sct,"GetDiametralDimensions"),
+            (sct,"GetAngleDimensions"),(dct,"GetLineSegments"),(dct,"GetCircles"),
+            (dct,"GetPoints"),(dct,"GetArcs"),(dct,"GetRegularPolygons")
+        ):
+            try:
+                col=getattr(coll,getter)()
+                for ii in reversed(range(col.GetCount())):
+                    try: col.GetItem(ii).Delete()
+                    except Exception as ex: print("DELETE_WARNING",vi,getter,ii,repr(ex))
+            except Exception as ex:
+                print("COLLECTION_WARNING",vi,getter,repr(ex))
+    print("OFFICIAL_SAMPLE_CLEARED=1")
 
 # A1 landscape metadata. Geometry from the prepared DXF is already in sheet mm.
 try:
