@@ -1,0 +1,15 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Викторина - Алексей Михайлович</title><style>
+*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#f2efe8;color:#223046;padding:28px}main{max-width:900px;margin:auto;background:white;border-radius:22px;padding:34px;box-shadow:0 15px 45px #0002}h1{color:#203b60}.sub{color:#6b7280}.btn,button{border:1px solid #cfc9bd;background:#fff;border-radius:12px;padding:12px 16px;font-size:17px;cursor:pointer}.btn:hover,button:hover{background:#f8f5ee}.good{background:#dff5e5!important;border-color:#70b980!important}.bad{background:#fde2e2!important;border-color:#d98282!important}.feedback{font-weight:700;margin-top:18px;min-height:28px}.top{display:flex;justify-content:space-between;gap:12px;align-items:center}.pill{background:#eadcc9;padding:7px 11px;border-radius:999px;font-size:13px;font-weight:700}
+</style><style>.q{margin:20px 0;padding:18px;border:1px solid #e0ddd5;border-radius:16px}.opts{display:grid;gap:8px;margin-top:10px}.opts button{text-align:left}</style></head><body><main><div class="top"><span class="pill">Викторина</span><span id="score">0 / 8</span></div><h1>Проверь знания</h1><div id="quiz"></div><div class="feedback" id="feedback"></div><button onclick="location.reload()">Пройти еще раз</button></main><script>
+const data=[
+['В каком году произошел Соляной бунт?',['1645','1648','1649','1650'],1],
+['Когда приняли Соборное уложение?',['1648','1649','1650','1667'],1],
+['Кем был Борис Морозов?',['Боярином и воспитателем царя','Патриархом','Иностранным послом','Казацким атаманом'],0],
+['Что усиливало Соборное уложение?',['Крепостную зависимость крестьян','Свободу перехода крестьян','Самоуправление городов','Выборность царя'],0],
+['Кто такие посадские люди?',['Городское население','Только дворяне','Духовенство','Казаки'],0],
+['Какая тенденция характерна для власти царя?',['Усиление самодержавия','Передача власти городам','Ликвидация приказов','Отказ от центральной власти'],0],
+['Где произошли восстания в 1650 году?',['Новгород и Псков','Казань и Астрахань','Тула и Рязань','Москва и Смоленск'],0],
+['Что усиливало городское недовольство?',['Рост налоговой нагрузки','Полная отмена налогов','Отмена повинностей','Политическая независимость городов'],0]
+];let points=0,answered=0;const root=document.getElementById('quiz');
+data.forEach((x,qi)=>{const d=document.createElement('div');d.className='q';d.innerHTML='<b>'+(qi+1)+'. '+x[0]+'</b><div class="opts"></div>';const o=d.querySelector('.opts');x[1].forEach((a,ai)=>{const b=document.createElement('button');b.textContent=a;b.onclick=()=>{if(d.dataset.done)return;d.dataset.done='1';answered++;[...o.children].forEach(z=>z.disabled=true);if(ai===x[2]){b.classList.add('good');points++}else{b.classList.add('bad');o.children[x[2]].classList.add('good')}score.textContent=points+' / 8';if(answered===8)feedback.textContent='Результат: '+points+' из 8.'};o.appendChild(b)});root.appendChild(d)});
+</script></body></html>
