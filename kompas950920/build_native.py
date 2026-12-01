@@ -24,7 +24,7 @@ print("APPLICATION", app.GetApplicationName(True), flush=True)
 print("BUILD", app.GetBuildNumber(), flush=True)
 
 docs = app.GetDocuments()
-doc = docs.Add(c.ksDocumentDrawing, True)
+doc = docs.AddWithDefaultSettings(c.ksDocumentDrawing, True)
 if doc is None:
     raise RuntimeError("Could not create ksDocumentDrawing")
 
