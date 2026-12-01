@@ -1,0 +1,31 @@
+name: Fetch commercial CDW shell fast
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/fetch-commercial-cdw-shell-fast.yml'
+jobs:
+  shell-fast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract official KOMPAS v25 core package
+        shell: bash
+        run: |
+          set -euxo pipefail
+          wget -q --show-progress -O /tmp/kompas.deb 'https://repo.ascon.ru/stable/deb/pool/main/a/ascon-kompas3d-v25/ascon-kompas3d-v25_25.0.5.2780_amd64.deb'
+          mkdir -p /tmp/k
+          dpkg-deb -x /tmp/kompas.deb /tmp/k
+          find /tmp/k -type f -iname '*.cdw' -printf '%p\n' | tee /tmp/cdw-list.txt
+          SRC="$(find /tmp/k -type f -iname 'SAMPLE4.cdw' | head -1)"
+          if [ -z "$SRC" ]; then SRC="$(find /tmp/k -type f -iname '*.cdw' | head -1)"; fi
+          test -n "$SRC"
+          cp "$SRC" commercial-v25-shell.cdw
+          file commercial-v25-shell.cdw
+          sha256sum commercial-v25-shell.cdw
+          unzip -t commercial-v25-shell.cdw
+      - uses: actions/upload-artifact@v4
+        with:
+          name: commercial-v25-cdw-shell-fast
+          path: commercial-v25-shell.cdw
