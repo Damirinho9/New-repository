@@ -22,12 +22,8 @@ imp = matches[0]
 
 conv = app.GetConverterByPath(str(imp))
 print("CONVERTER=", conv)
-if conv is None:
-    raise SystemExit("GetConverterByPath returned None")
-
-# Log the Python wrapper surface. This helps distinguish an unsupported API call
-# from a converter/license failure.
-print("CONVERTER_METHODS=", [x for x in dir(conv) if not x.startswith("_")])
+if conv is not None:
+    print("CONVERTER_METHODS=", [x for x in dir(conv) if not x.startswith("_")])
 
 def inspect_file(p):
     p=Path(p)
@@ -49,6 +45,8 @@ def inspect_file(p):
 # operation that failed in the older professional smoke test.
 attempts = []
 for ext in ("cdw","frw"):
+    if conv is None:
+        break
     for cmd in range(0, 8):
         out = TARGET if (ext=="cdw" and cmd==0) else ROOT / f"probe_cmd{cmd}.{ext}"
         if out.exists():
