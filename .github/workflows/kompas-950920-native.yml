@@ -31,7 +31,7 @@ jobs:
           sudo rm -f /etc/apt/apt-mirrors.txt || true
           sudo apt-get clean
           sudo apt-get -o Acquire::Retries=10 update
-          sudo apt-get -o Acquire::Retries=10 install -y --no-install-recommends wget curl ca-certificates gnupg xvfb net-tools iproute2 libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0
+          sudo apt-get -o Acquire::Retries=10 install -y --no-install-recommends wget curl ca-certificates gnupg xvfb net-tools iproute2 libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0 desktop-file-utils
           echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
           echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
           sudo apt-get -o Acquire::Retries=10 update
