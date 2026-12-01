@@ -1,0 +1,25 @@
+name: 7352466 Unislide editor probe
+on:
+  push:
+    branches: [automation-7352466-native-online]
+    paths:
+      - 'automation-7352466/unislide_editor_probe.js'
+      - '.github/workflows/7352466-unislide-editor-probe.yml'
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          npm init -y
+          npm install playwright-core@latest
+      - run: node automation-7352466/unislide_editor_probe.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unislide-editor-probe
+          path: automation-7352466/unislide-editor-probe
