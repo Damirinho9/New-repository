@@ -1,0 +1,28 @@
+name: 7352466 cross OS platform probe
+on:
+  push:
+    branches: [automation-7352466-native-online]
+    paths:
+      - 'automation-7352466/crossos_probe.js'
+      - '.github/workflows/7352466-crossos-probe.yml'
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        platform: [wordwall, quizlet, otp]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install playwright-core@latest
+      - run: node automation-7352466/crossos_probe.js ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crossos-${{ matrix.os }}-${{ matrix.platform }}
+          path: automation-7352466/crossos
