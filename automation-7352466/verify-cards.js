@@ -5,7 +5,7 @@ async function main(){
  const {chromium}=require('playwright-core');
  const browser=await chromium.launch({headless:true,executablePath:exe,args:['--no-sandbox','--disable-dev-shm-usage']});
  const context=await browser.newContext({locale:'ru-RU',viewport:{width:1400,height:1000}});
- await context.addCookies([{name:'__Http-phish',value:'1',url:'https://rawcdn.githack.com/'}]);
+ await context.addCookies([{name:'__Http-phish',value:'1',url:'https://rawcdn.githack.com/',secure:true,httpOnly:true}]);
  const page=await context.newPage();
  const res=await page.goto('https://rawcdn.githack.com/Damirinho9/New-repository/4ee8ec11802dc59346b9008765ae90e02062ecc1/automation-7352466/online-cards/index.html',{waitUntil:'networkidle',timeout:60000});
  const initial={status:res.status(),url:page.url(),title:await page.title(),term:await page.locator('#term').innerText(),counter:await page.locator('#counter').innerText()};
