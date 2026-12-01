@@ -1,0 +1,23 @@
+name: 7352466 MailTM browser probe
+on:
+  push:
+    branches: [automation-7352466-native-online]
+    paths:
+      - 'automation-7352466/mailtm_browser_probe.js'
+      - '.github/workflows/7352466-mailtm-browser-probe.yml'
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install playwright-core@latest
+      - run: node automation-7352466/mailtm_browser_probe.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mailtm-browser-probe
+          path: automation-7352466/mailtm-browser-probe
