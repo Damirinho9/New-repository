@@ -150,7 +150,7 @@ int run_950920_writer(){
         if(std::abs(ang)>1e-9) t->SetAngle(ang);
         ITextPtr tx=t; if(!tx){logx("FAIL IText cast");return 1;}
         auto ln=tx->Add(); if(!ln){logx("FAIL text line");return 1;}
-        try{ ln->SetAlign(align); }catch(...){}
+        try{ ln->SetAlign(static_cast<ksAlignEnum>(align)); }catch(...){}
         auto item=ln->Add(); if(!item){logx("FAIL text item");return 1;}
         item->SetStr(ws);
         ITextFontPtr font=item; if(font)font->SetHeight(h);
