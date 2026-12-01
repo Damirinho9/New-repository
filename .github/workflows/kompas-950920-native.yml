@@ -1,0 +1,28 @@
+name: KOMPAS 950920 native CDW
+
+on:
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  probe-kompas:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: System
+        run: |
+          set -euxo pipefail
+          cat /etc/os-release
+          df -h
+      - name: Add ASCON personal repository and inspect Study packages
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ca-certificates curl gnupg
+          echo "deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main" | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get update -o Acquire::https::Verify-Peer=true
+          apt-cache search '^ascon-kompas' | tee /tmp/ascon-packages.txt
+          echo "---- study candidates ----"
+          grep -Ei 'study|учеб' /tmp/ascon-packages.txt || true
+          echo "---- v25 candidates ----"
+          grep -Ei 'v25' /tmp/ascon-packages.txt || true
