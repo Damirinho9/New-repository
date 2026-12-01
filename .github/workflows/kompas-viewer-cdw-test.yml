@@ -16,7 +16,7 @@ jobs:
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y wget ca-certificates gnupg xvfb openbox x11-apps imagemagick procps file unzip libxcb-res0 libxcb-xkb1 libxcb-xinput0
+          sudo apt-get install -y wget ca-certificates gnupg xvfb openbox x11-apps imagemagick procps file unzip libxcb-res0 libxcb-xkb1 libxcb-xinput0 python3-pip fonts-dejavu-core
           wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
           sudo bash /tmp/ascon.sh || true
           echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
@@ -26,7 +26,13 @@ jobs:
           find /opt/ascon -maxdepth 5 -type f -executable | sort | grep -Ei 'viewer|kompas' | tee 950920-viewer/executables.txt || true
           grep -R '^Exec=' /usr/share/applications /opt/ascon 2>/dev/null | grep -Ei 'viewer|kompas' | head -100 | tee 950920-viewer/desktop-exec.txt || true
       - name: Build transplant candidates
-        run: python3 950920-viewer/build_candidates.py | tee 950920-viewer/build.txt
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 -m pip install --break-system-packages ezdxf matplotlib numpy
+          python3 950920-native/restore_dxf.py
+          test "$(sha256sum '950920-native/950920_Схема_исправлено.dxf' | awk '{print $1}')" = "20d8c88313237b29d4aa38d6d63e4d206cc908c84b234f8acc685331376a5461"
+          python3 950920-viewer/build_candidates.py | tee 950920-viewer/build.txt
       - name: Launch viewer and capture candidates
         shell: bash
         run: |
