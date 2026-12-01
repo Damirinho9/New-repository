@@ -1,0 +1,24 @@
+name: 7352466 OnlineTestPad activation Windows
+on:
+  push:
+    branches: [automation-7352466-native-online]
+    paths:
+      - 'automation-7352466/otp_activate_windows.js'
+      - '.github/workflows/7352466-otp-activate-windows.yml'
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm init -y
+      - run: npm install playwright-core@latest
+      - run: node automation-7352466/otp_activate_windows.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: otp-activation-windows
+          path: automation-7352466/otp-activate-probe
