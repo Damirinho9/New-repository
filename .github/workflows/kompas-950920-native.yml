@@ -108,113 +108,203 @@ jobs:
           echo "invisible" > work/kompas_backend
           echo "headless" > work/kompas_display
 
-      - name: Convert DXF to native CDW and validate with KOMPAS API7
-        timeout-minutes: 5
+      - name: Build native CDW directly with KOMPAS API7
+        timeout-minutes: 6
         run: |
-          cat > work/make_cdw.py <<'PY'
-          import os, sys, time, traceback
-          BIN = "/opt/ascon/kompas3d-v25/Bin"
-          sys.path.insert(0, BIN)
+          set -euxo pipefail
+          base64 -d kompas950920/geometry.json.gz.b64 | gzip -dc > work/geometry.json
+          python3 - <<'PY' | tee logs/native-build.txt
+          import os, sys, json, pathlib, hashlib, zipfile, traceback, glob, math
+          BIN="/opt/ascon/kompas3d-v25/Bin"
+          sys.path.insert(0,BIN)
           import ksapi
           from constants import constants as c
 
-          src = os.path.abspath("work/950920_input.dxf")
-          dst = os.path.abspath("out/950920_Схема_исправлено.cdw")
-          imp = "/opt/ascon/kompas3d-v25/Libs/ImpExp/libdwgdxfImp.rtw"
+          g=json.load(open("work/geometry.json",encoding="utf-8"))
+          print("GEOMETRY_COUNTS", {k:len(v) for k,v in g.items()}, flush=True)
+          if len(g["lines"])!=465 or len(g["circles"])!=100 or len(g["texts"])<95 or len(g["dots"])!=42:
+              raise RuntimeError("Unexpected parsed geometry counts")
 
-          app = None
-          for i in range(30):
-              try:
-                  app = ksapi.GetKompas()
-              except Exception as e:
-                  print("GetKompas", i, repr(e), flush=True)
-              if app is not None:
-                  break
-              time.sleep(1)
+          app=ksapi.GetKompas()
           if app is None:
-              raise RuntimeError("KOMPAS API connection not established")
+              raise RuntimeError("KOMPAS API unavailable")
+          print("APPLICATION",app.GetApplicationName(True),flush=True)
+          print("BUILD",app.GetBuildNumber(),flush=True)
+          docs=app.GetDocuments()
+          dst=os.path.abspath("out/950920_Схема_исправлено.cdw")
+          pdf=os.path.abspath("out/950920_Схема_из_CDW.pdf")
+          for p in (dst,pdf):
+              if os.path.exists(p): os.remove(p)
 
-          print("APPLICATION:", app.GetApplicationName(True), flush=True)
-          docs = app.GetDocuments()
-          if os.path.exists(dst):
-              os.remove(dst)
+          doc=docs.Add(c.ksDocumentDrawing,True)
+          if doc is None:
+              raise RuntimeError("Could not create ksDocumentDrawing")
+          print("NEW_DOC_TYPE",doc.GetDocumentType(),"EXPECTED",c.ksDocumentDrawing,flush=True)
 
-          conv = app.GetConverterByPath(imp)
-          if conv is None:
-              raise RuntimeError("GetConverterByPath returned None")
-
-          result = conv.Convert(src, dst, 0, False)
-          print("DIRECT_CONVERT_RESULT:", result, flush=True)
-          print("DIRECT_TARGET:", os.path.exists(dst), os.path.getsize(dst) if os.path.exists(dst) else 0, flush=True)
-
-          check = None
-          if os.path.exists(dst) and os.path.getsize(dst) > 1024:
-              try:
-                  check = docs.Open(dst, True, True)
-              except Exception:
-                  traceback.print_exc()
-
-          if check is None:
-              if os.path.exists(dst):
-                  os.remove(dst)
-              print("FALLBACK_OPEN_DXF", flush=True)
-              imported = docs.Open(src, True, False)
-              if imported is None:
-                  imported = app.GetActiveDocument()
-              if imported is None:
-                  raise RuntimeError("DXF import returned no document")
-              dtype = imported.GetDocumentType()
-              print("IMPORTED_TYPE:", dtype, "EXPECTED:", c.ksDocumentDrawing, flush=True)
-              if dtype != c.ksDocumentDrawing:
-                  raise RuntimeError(f"DXF imported as type {dtype}, not drawing")
-              ok = imported.SaveAs(dst)
-              print("SAVEAS_RESULT:", ok, flush=True)
-              if not os.path.exists(dst) or os.path.getsize(dst) <= 1024:
-                  raise RuntimeError("SaveAs did not create CDW")
-              try:
-                  imported.Close(c.kdDoNotSaveChanges)
-              except Exception:
-                  pass
-              check = docs.Open(dst, True, True)
-
-          if check is None:
-              raise RuntimeError("KOMPAS could not reopen generated CDW")
-
-          dtype = check.GetDocumentType()
-          print("VALIDATED_TYPE:", dtype, flush=True)
-          print("VALIDATED_NAME:", check.GetName(), flush=True)
-          print("VALIDATED_PATH:", check.GetFullPath(), flush=True)
-          print("VALIDATED_AUTHOR:", check.GetAuthor(), flush=True)
-          if dtype != c.ksDocumentDrawing:
-              raise RuntimeError(f"Generated file is not KOMPAS drawing: {dtype}")
-
+          sheets=doc.GetLayoutSheets()
+          if sheets.GetCount()<1:
+              raise RuntimeError("No layout sheet")
+          sh=sheets.GetItem(0)
           try:
-              sheets = check.GetLayoutSheets()
-              print("LAYOUT_SHEETS:", sheets.GetCount(), flush=True)
-              if sheets.GetCount():
-                  sh = sheets.GetItem(0)
-                  print("LAYOUT_STYLE:", sh.GetLayoutStyleNumber(), flush=True)
-                  print("LAYOUT_LIBRARY:", sh.GetLayoutLibraryFileName(), flush=True)
+              fmt=sh.GetFormat()
+              fmt.SetFormat(c.ksFormatA1)
+              fmt.SetVerticalOrientation(False)
+              sh.Update()
+              print("SHEET_CONFIGURED_A1",flush=True)
           except Exception:
               traceback.print_exc()
 
-          try:
-              check.Close(c.kdDoNotSaveChanges)
-          except Exception:
-              pass
+          d2=ksapi.IKompasDocument2D(doc)
+          views=d2.GetViewsAndLayersManager().GetViews()
+          view=views.GetActiveView()
+          dc=ksapi.IDrawingContainer(view)
 
-          size = os.path.getsize(dst)
-          print("NATIVE_CDW_OK", size, flush=True)
+          # Straight segments.
+          segs=dc.GetLineSegments()
+          for x1,y1,x2,y2 in g["lines"]:
+              o=segs.Add()
+              o.SetX1(x1); o.SetY1(y1); o.SetX2(x2); o.SetY2(y2)
+              o.SetStyle(c.ksCSNormal)
+              if not o.Update():
+                  raise RuntimeError("Line Update failed")
+
+          # Circles from the original DXF.
+          circles=dc.GetCircles()
+          for xc,yc,r in g["circles"]:
+              o=circles.Add()
+              o.SetXc(xc); o.SetYc(yc); o.SetRadius(r)
+              o.SetStyle(c.ksCSNormal)
+              if not o.Update():
+                  raise RuntimeError("Circle Update failed")
+
+          # Solid connection nodes. KOMPAS native colouring can vary by
+          # installation, so use several concentric native circles. At A1
+          # scale these reproduce the original 1.3 mm black connection dots.
+          for xc,yc,r in g["dots"]:
+              for rr in (r, r*0.72, r*0.44, r*0.18):
+                  o=circles.Add()
+                  o.SetXc(xc); o.SetYc(yc); o.SetRadius(rr)
+                  o.SetStyle(c.ksCSNormal)
+                  if not o.Update():
+                      raise RuntimeError("Dot circle Update failed")
+
+          # Text. DXF insert points for centred/right text are alignment
+          # anchors; KOMPAS SetX/SetY uses the lower-left point. Use a
+          # conservative engineering-font width estimate for anchor shift.
+          texts=dc.GetDrawingTexts()
+          text_created=0
+          for q in g["texts"]:
+              txt=q["s"]
+              h=max(1.0,float(q["h"]))
+              x=float(q["x"]); y=float(q["y"])
+              align=int(q.get("a",0))
+              width=h*0.55*len(txt)
+              if align==1:
+                  x-=width/2
+              elif align==2:
+                  x-=width
+              t=texts.Add()
+              t.SetX(x); t.SetY(y-h*0.25)
+              it=ksapi.IText(t).Add().Add()
+              it.SetStr(txt)
+              ksapi.ITextFont(it).SetHeight(h)
+              if not t.Update():
+                  raise RuntimeError("Text Update failed for "+txt[:40])
+              text_created+=1
+
+          print("CREATED_COUNTS",
+                "lines",dc.GetLineSegments().GetCount(),
+                "circles",dc.GetCircles().GetCount(),
+                "texts",dc.GetDrawingTexts().GetCount(),flush=True)
+
+          # Clear author metadata and save through the KOMPAS engine.
+          try: doc.SetAuthor("")
+          except Exception: pass
+          ok=doc.SaveAs(dst)
+          print("SAVEAS_RESULT",ok,flush=True)
+          if not os.path.exists(dst) or os.path.getsize(dst)<10000:
+              raise RuntimeError("Native CDW was not created")
+          try: doc.Close(c.kdDoNotSaveChanges)
+          except Exception: pass
+
+          # Mandatory independent validation by reopening the result in KOMPAS.
+          check=docs.Open(dst,True,True)
+          if check is None:
+              raise RuntimeError("KOMPAS could not reopen generated CDW")
+          dtype=check.GetDocumentType()
+          print("VALIDATED_TYPE",dtype,"EXPECTED",c.ksDocumentDrawing,flush=True)
+          print("VALIDATED_PATH",check.GetFullPath(),flush=True)
+          print("VALIDATED_AUTHOR",check.GetAuthor(),flush=True)
+          if dtype!=c.ksDocumentDrawing:
+              raise RuntimeError("Generated file is not ksDocumentDrawing")
+
+          cd2=ksapi.IKompasDocument2D(check)
+          cv=cd2.GetViewsAndLayersManager().GetViews().GetActiveView()
+          cdc=ksapi.IDrawingContainer(cv)
+          nlines=cdc.GetLineSegments().GetCount()
+          ncircles=cdc.GetCircles().GetCount()
+          ntexts=cdc.GetDrawingTexts().GetCount()
+          print("REOPENED_COUNTS","lines",nlines,"circles",ncircles,"texts",ntexts,flush=True)
+          if nlines<460 or ncircles<250 or ntexts<95:
+              raise RuntimeError("Too few native objects after reopen")
+
+          csheets=check.GetLayoutSheets()
+          print("LAYOUT_SHEETS",csheets.GetCount(),flush=True)
+          if csheets.GetCount():
+              csh=csheets.GetItem(0)
+              try:
+                  cf=csh.GetFormat()
+                  print("SHEET_FORMAT",cf.GetFormat(),"VERTICAL",cf.GetVerticalOrientation(),flush=True)
+              except Exception:
+                  traceback.print_exc()
+          try: check.Close(c.kdDoNotSaveChanges)
+          except Exception: pass
+
+          # Optional native PDF export.
+          pdf_candidates=glob.glob("/opt/ascon/kompas3d-v25/**/libPdf2d.so",recursive=True)
+          print("PDF_CONVERTERS",pdf_candidates,flush=True)
+          pdf_ok=False
+          for pp in pdf_candidates:
+              try:
+                  pc=app.GetConverterByPath(pp)
+                  if pc:
+                      r=pc.Convert(dst,pdf,0,False)
+                      print("PDF_EXPORT",pp,r,os.path.exists(pdf),flush=True)
+                      if os.path.exists(pdf) and os.path.getsize(pdf)>1000:
+                          pdf_ok=True; break
+              except Exception:
+                  traceback.print_exc()
+          print("PDF_EXPORT_OK",pdf_ok,flush=True)
+
+          size=os.path.getsize(dst)
+          data=open(dst,"rb").read()
+          print("CDW_SIZE",size,flush=True)
+          print("CDW_SHA256",hashlib.sha256(data).hexdigest(),flush=True)
+          print("CDW_HEAD",data[:8],flush=True)
+          print("ZIP_CONTAINER",zipfile.is_zipfile(dst),flush=True)
+          if zipfile.is_zipfile(dst):
+              with zipfile.ZipFile(dst) as z:
+                  badzip=z.testzip()
+                  print("ZIP_TEST",badzip,flush=True)
+                  if badzip is not None:
+                      raise RuntimeError("CDW container CRC failure")
+                  names=z.namelist()
+                  print("ZIP_MEMBERS",names[:80],flush=True)
+                  chunks=[]
+                  for n in names:
+                      try:
+                          if z.getinfo(n).file_size<3_000_000:
+                              chunks.append(z.read(n))
+                      except Exception:
+                          pass
+                  blob=b"".join(chunks)
+                  forbidden=[b"Bolted plate",b"turovnikoff",b"CDW compatible writer"]
+                  if any(x in blob for x in forbidden):
+                      raise RuntimeError("Foreign sample marker found in CDW")
+          print("NATIVE_CDW_OK",flush=True)
           PY
-
-          DISPLAY="$(cat work/kompas_display)"
-          env DISPLAY="$DISPLAY" QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
-            XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg" \
-            PYTHONPATH=/opt/ascon/kompas3d-v25/Bin PYTHONIOENCODING=utf-8 \
-            timeout 270 python3 work/make_cdw.py | tee logs/api-convert.log
-
           test -s out/950920_Схема_исправлено.cdw
-          grep -q "NATIVE_CDW_OK" logs/api-convert.log
+          grep -q 'NATIVE_CDW_OK' logs/native-build.txt
 
       - name: Inspect native CDW container
         if: success()
