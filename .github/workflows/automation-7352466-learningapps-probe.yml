@@ -1,25 +1,21 @@
-name: automation-7352466-unislide-demo
+name: automation-7352466-unislide-create-probe
 
 on:
   push:
     branches:
       - automation-7352466
     paths:
-      - 'automation-7352466/probe-unislide-demo.js'
+      - 'automation-7352466/probe-unislide-create.js'
       - '.github/workflows/automation-7352466-learningapps-probe.yml'
 
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Install browser driver
-        run: |
-          npm init -y
-          npm install playwright-core@latest
-      - name: Probe Unislide public demo
-        run: node automation-7352466/probe-unislide-demo.js
+      - name: Inspect public Unislide create chunks
+        run: node automation-7352466/probe-unislide-create.js
