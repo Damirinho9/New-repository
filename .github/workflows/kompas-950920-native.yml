@@ -16,13 +16,38 @@ jobs:
       - name: Install KOMPAS Invisible core and SDK
         run: |
           set -euxo pipefail
-          sudo apt-get -o Acquire::Retries=10 update
-          sudo apt-get -o Acquire::Retries=10 install -y --no-install-recommends wget ca-certificates gnupg xvfb openbox net-tools iproute2 libxcb-res0 libxcb-dri2-0 libxcb-xkb1
+          MIRROR=""
+          for m in \
+            "https://mirror.math.princeton.edu/pub/ubuntu" \
+            "https://mirrors.edge.kernel.org/ubuntu" \
+            "https://ftp.osuosl.org/pub/ubuntu" \
+            "https://mirror.csclub.uwaterloo.ca/ubuntu" \
+            "https://archive.ubuntu.com/ubuntu"
+          do
+            echo "Probing $m"
+            if curl -LfsS --connect-timeout 5 --max-time 12 "$m/dists/noble/InRelease" -o /tmp/inrelease; then
+              MIRROR="$m"
+              break
+            fi
+          done
+          test -n "$MIRROR"
+          echo "Using Ubuntu mirror: $MIRROR"
+          sudo tee /etc/apt/sources.list.d/ubuntu.sources >/dev/null <<EOF
+          Types: deb
+          URIs: $MIRROR
+          Suites: noble noble-updates noble-backports noble-security
+          Components: main restricted universe multiverse
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+          sudo rm -f /etc/apt/apt-mirrors.txt || true
+          sudo apt-get clean
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends wget ca-certificates gnupg xvfb openbox net-tools iproute2 libxcb-res0 libxcb-dri2-0 libxcb-xkb1
           wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
           sudo bash /tmp/ascon.sh || true
           echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
-          sudo apt-get -o Acquire::Retries=10 update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=10 install -y --no-install-recommends ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
           dpkg -l 'ascon-kompas*' | tee installed.txt
           BIN=/opt/ascon/kompas3d-v25/Bin
           test -x "$BIN/ksinvisible"
