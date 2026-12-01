@@ -1,0 +1,49 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Квест-комната - Алексей Михайлович</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#201c18;color:#fff;min-height:100vh}
+.top{padding:16px 24px;background:#111a;display:flex;justify-content:space-between;align-items:center;position:fixed;z-index:20;left:0;right:0}.top b{font-size:20px}.progress{font-weight:700}
+.room{min-height:100vh;position:relative;overflow:hidden;background:linear-gradient(#4b4035 0 65%,#30251d 65%);padding-top:70px}
+.wall{position:absolute;inset:70px 0 35%;background:repeating-linear-gradient(90deg,#625448 0 100px,#594b40 100px 103px)}
+.floor{position:absolute;left:0;right:0;bottom:0;height:35%;background:repeating-linear-gradient(160deg,#382a20 0 90px,#2d221b 90px 94px)}
+.obj{position:absolute;cursor:pointer;user-select:none;transition:.25s;filter:drop-shadow(0 8px 6px #0008)}.obj:hover{transform:scale(1.06)}.obj.solved{filter:drop-shadow(0 0 14px #63d88a);opacity:.8}
+.desk{left:8%;bottom:17%;font-size:100px}.book{left:23%;bottom:30%;font-size:64px}.chest{left:42%;bottom:12%;font-size:90px}.portrait{left:54%;top:21%;font-size:94px}.map{left:72%;top:24%;font-size:95px}.door{right:4%;bottom:12%;font-size:150px}.door.locked{filter:grayscale(1) drop-shadow(0 8px 6px #0008)}.door.open{filter:drop-shadow(0 0 20px #e9d66b)}
+.label{position:absolute;background:#111b;padding:5px 8px;border-radius:7px;font-size:13px;left:50%;transform:translateX(-50%);bottom:-18px;white-space:nowrap}
+.intro{position:absolute;top:90px;left:30px;max-width:460px;background:#17120dcc;border:1px solid #ffffff33;border-radius:16px;padding:18px;z-index:5}.intro h1{font-size:26px;margin:0 0 10px}
+.modal{display:none;position:fixed;inset:0;background:#000a;z-index:50;align-items:center;justify-content:center;padding:20px}.modal.show{display:flex}.panel{width:min(700px,100%);background:#fff;color:#223046;border-radius:20px;padding:28px}.panel h2{color:#1e3a5f;margin-top:0}.opts{display:grid;gap:10px}.opts button,.panel input,.panel .check{font:inherit;padding:12px;border:1px solid #cfcac0;border-radius:10px;background:#fff}.opts button{text-align:left;cursor:pointer}.good{background:#dcf6e3!important;border-color:#69ae79!important}.bad{background:#fee2e2!important;border-color:#d37a7a!important}.feedback{min-height:26px;margin-top:14px;font-weight:700}.close{float:right;border:0;background:#eee;border-radius:10px;padding:8px 12px;cursor:pointer}
+.multi label{display:block;margin:10px 0;font-size:18px}.order{display:flex;flex-wrap:wrap;gap:8px}.order button{padding:10px;border-radius:10px;border:1px solid #bbb;background:#fff;cursor:pointer}.chosen{min-height:42px;margin:12px 0;color:#555}
+.end{display:none;position:fixed;inset:0;background:#182b1de8;z-index:80;align-items:center;justify-content:center;text-align:center}.end.show{display:flex}.end h2{font-size:50px;margin:0 0 12px}.end p{font-size:24px}
+@media(max-width:700px){.desk{font-size:70px}.book{font-size:50px}.chest{font-size:65px}.portrait,.map{font-size:65px}.door{font-size:110px}.intro{max-width:330px}}
+</style></head><body>
+<div class="top"><b>Квест "Царские тайны"</b><span class="progress" id="progress">Решено: 0 / 5</span></div>
+<div class="room"><div class="wall"></div><div class="floor"></div>
+<div class="intro"><h1>Выход из палаты XVII века</h1><div>Найдите 5 предметов с заданиями. Дверь откроется только после всех правильных ответов.</div></div>
+<div class="obj desk" data-task="1">🪑<span class="label">Стол</span></div>
+<div class="obj book" data-task="2">📜<span class="label">Уложение</span></div>
+<div class="obj chest" data-task="3">🧰<span class="label">Сундук</span></div>
+<div class="obj portrait" data-task="4">🖼️<span class="label">Портрет</span></div>
+<div class="obj map" data-task="5">🗺️<span class="label">Карта</span></div>
+<div class="obj door locked" id="door">🚪<span class="label">Выход</span></div>
+</div>
+<div class="modal" id="modal"><div class="panel"><button class="close" id="close">✕</button><div id="content"></div><div class="feedback" id="fb"></div></div></div>
+<div class="end" id="end"><div><h2>Дверь открыта!</h2><p>Все задания решены. Квест завершен.</p></div></div>
+<script>
+const solved=new Set();let current=0;const modal=document.getElementById('modal'),content=document.getElementById('content'),fb=document.getElementById('fb');
+const tasks={
+1:()=>'<h2>Задание 1. Соляной бунт</h2><p>В каком году произошел Соляной бунт?</p><div class="opts"><button data-a="0">1645</button><button data-a="1">1648</button><button data-a="0">1649</button><button data-a="0">1650</button></div>',
+2:()=>'<h2>Задание 2. Закон</h2><p>Введите название свода законов, принятого в 1649 году.</p><input id="open" placeholder="Ваш ответ"><button class="check" id="checkOpen">Проверить</button>',
+3:()=>'<h2>Задание 3. Выберите два</h2><p>Какие два положения относятся к последствиям внутренней политики середины XVII века?</p><div class="multi"><label><input type="checkbox" value="1"> Усиление крепостной зависимости крестьян</label><label><input type="checkbox" value="0"> Отмена всех государственных повинностей</label><label><input type="checkbox" value="1"> Укрепление самодержавной власти</label><label><input type="checkbox" value="0"> Выборность царя населением</label></div><button class="check" id="checkMulti">Проверить</button>',
+4:()=>'<h2>Задание 4. Кто это?</h2><p>Кто был боярином и воспитателем молодого Алексея Михайловича?</p><div class="opts"><button data-a="1">Борис Морозов</button><button data-a="0">Степан Разин</button><button data-a="0">Аввакум</button><button data-a="0">Иван Болотников</button></div>',
+5:()=>'<h2>Задание 5. Хронология</h2><p>Нажимайте события от раннего к позднему.</p><div class="order" data-seq="1645|1648|1649|1650"><button>1650 - Новгород и Псков</button><button>1649 - Соборное уложение</button><button>1645 - начало царствования</button><button>1648 - Соляной бунт</button></div><div class="chosen" id="chosen"></div><button class="check" id="checkOrder">Проверить</button>'
+};
+function mark(){solved.add(current);document.querySelector('[data-task="'+current+'"]').classList.add('solved');progress.textContent='Решено: '+solved.size+' / 5';fb.textContent='Верно! Предмет разгадан.';if(solved.size===5){door.classList.remove('locked');door.classList.add('open')}}
+function openTask(n){current=+n;content.innerHTML=tasks[current]();fb.textContent=solved.has(current)?'Это задание уже решено.':'';modal.classList.add('show');wire()}
+function wire(){
+ content.querySelectorAll('.opts button').forEach(b=>b.onclick=()=>{if(solved.has(current))return;if(b.dataset.a==='1'){b.classList.add('good');mark()}else{b.classList.add('bad');fb.textContent='Неверно. Попробуйте еще.'}});
+ const co=document.getElementById('checkOpen');if(co)co.onclick=()=>{if(document.getElementById('open').value.trim().toLowerCase().replace(/ё/g,'е').includes('соборное уложение'))mark();else fb.textContent='Ответ пока неверный.'};
+ const cm=document.getElementById('checkMulti');if(cm)cm.onclick=()=>{const checked=[...content.querySelectorAll('input:checked')].map(x=>x.value);if(checked.length===2&&checked.every(x=>x==='1'))mark();else fb.textContent='Нужно выбрать ровно два верных положения.'};
+ const order=content.querySelector('.order');if(order){const arr=[];order.querySelectorAll('button').forEach(b=>b.onclick=()=>{if(b.disabled)return;b.disabled=true;arr.push(b.textContent);chosen.textContent=arr.join(' → ')});document.getElementById('checkOrder').onclick=()=>{const years=arr.map(x=>x.slice(0,4)).join('|');if(years==='1645|1648|1649|1650')mark();else fb.textContent='Порядок неверный. Закройте предмет и откройте снова.'}}
+}
+document.querySelectorAll('[data-task]').forEach(x=>x.onclick=()=>openTask(x.dataset.task));close.onclick=()=>modal.classList.remove('show');modal.onclick=e=>{if(e.target===modal)modal.classList.remove('show')};
+door.onclick=()=>{if(solved.size===5)end.classList.add('show');else{alert('Дверь заперта. Сначала решите все 5 заданий.')}};
+</script></body></html>
