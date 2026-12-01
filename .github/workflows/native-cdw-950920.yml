@@ -31,7 +31,7 @@ jobs:
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
             wget curl gnupg ca-certificates xvfb xserver-xephyr openbox \
-            x11-utils xdotool wmctrl dbus-x11 python3
+            x11-utils xdotool wmctrl dbus-x11 python3 libxcb-res0 libxcb-xinput0
 
       - name: Add official ASCON repositories
         shell: bash
@@ -57,6 +57,13 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
             ascon-kompas-graphic-v25 ascon-kompas-study-v25 ascon-kompas-sdk-v25
           find /opt/ascon -maxdepth 5 -type f \( -name kStudy -o -name kKompas -o -name ksapi.py \) -print | tee /tmp/kompas-files.txt
+          echo "---- ldd kStudy ----"
+          ldd /opt/ascon/kompas3d-v25/Bin/kStudy | tee /tmp/kstudy-ldd.txt
+          if grep -q "not found" /tmp/kstudy-ldd.txt; then
+            echo "Missing shared libraries:"
+            grep "not found" /tmp/kstudy-ldd.txt
+            exit 1
+          fi
           df -h
 
       - name: Prepare conversion script
@@ -242,6 +249,7 @@ jobs:
           cp -f /tmp/xephyr.log out/logs/ 2>/dev/null || true
           cp -f /tmp/openbox.log out/logs/ 2>/dev/null || true
           cp -f /tmp/kompas-files.txt out/logs/ 2>/dev/null || true
+          cp -f /tmp/kstudy-ldd.txt out/logs/ 2>/dev/null || true
 
           if [ -f "/tmp/950920_Схема_исправлено.cdw" ]; then
             cp "/tmp/950920_Схема_исправлено.cdw" out/
