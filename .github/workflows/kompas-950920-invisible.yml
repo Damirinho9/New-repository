@@ -1,0 +1,64 @@
+name: KOMPAS 950920 Invisible Open-DXF fallback
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '950920-native/**'
+      - '.github/workflows/kompas-950920-invisible.yml'
+
+jobs:
+  open-dxf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install official KOMPAS core, Graphic and SDK
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y wget ca-certificates gnupg xvfb net-tools iproute2 libxcb-res0 libxcb-dri2-0 libxcb-xkb1 unzip
+          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
+          sudo bash /tmp/ascon.sh || true
+          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+          find /opt/ascon -type f \( -iname '*.cdw' -o -iname '*.frw' \) | head -100 | tee 950920-native/native-installed-files.txt || true
+      - name: Restore exact corrected DXF
+        shell: bash
+        run: |
+          python3 950920-native/restore_dxf.py
+          test "$(sha256sum '950920-native/950920_Схема_исправлено.dxf' | awk '{print $1}')" = "20d8c88313237b29d4aa38d6d63e4d206cc908c84b234f8acc685331376a5461"
+      - name: Launch Invisible and try normal Documents.Open DXF
+        shell: bash
+        run: |
+          set -euxo pipefail
+          BIN=/opt/ascon/kompas3d-v25/Bin
+          export PYTHONPATH="$BIN"
+          ln -sf "$BIN/ksinvisible" /tmp/kKompas
+          xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac" /tmp/kKompas -automation >950920-native/invisible.out 2>950920-native/invisible.err &
+          PID=$!
+          for i in $(seq 1 60); do
+            sleep 1
+            ss -ltnp >950920-native/invisible-sockets.txt || true
+            grep -q kKompas 950920-native/invisible-sockets.txt && break
+          done
+          grep -q kKompas 950920-native/invisible-sockets.txt
+          python3 950920-native/convert_native.py | tee 950920-native/invisible-api.txt
+          kill "$PID" 2>/dev/null || true
+      - name: Validate native CDW
+        shell: bash
+        run: |
+          test -s '950920-native/950920_Схема_исправлено.cdw'
+          unzip -t '950920-native/950920_Схема_исправлено.cdw'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 950920-invisible-open-dxf
+          path: |
+            950920-native/*.cdw
+            950920-native/*.txt
+            950920-native/*.out
+            950920-native/*.err
+          if-no-files-found: warn
