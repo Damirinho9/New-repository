@@ -1,0 +1,76 @@
+name: KOMPAS 950920 native CDW direct converter
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '950920-native/**'
+      - '.github/workflows/kompas-950920-cdw.yml'
+
+jobs:
+  convert:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install official KOMPAS professional core, KOMPAS-Graphic and SDK
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y wget ca-certificates gnupg xvfb net-tools iproute2 libxcb-res0 libxcb-dri2-0 libxcb-xkb1 unzip
+          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
+          sudo bash /tmp/ascon.sh || true
+          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+          dpkg -l 'ascon-kompas*' | tee 950920-native/installed.txt
+          find /opt/ascon/kompas3d-v25 -iname 'dwgdxfImp.rtw' -o -iname '*dxf*.rtw' | tee 950920-native/converters.txt
+
+      - name: Restore corrected DXF
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 950920-native/restore_dxf.py
+          test -s '950920-native/950920_Схема_исправлено.dxf'
+          sha256sum '950920-native/950920_Схема_исправлено.dxf' | tee 950920-native/dxf-sha256.txt
+
+      - name: Run native KOMPAS converter
+        shell: bash
+        run: |
+          set -euxo pipefail
+          BIN=/opt/ascon/kompas3d-v25/Bin
+          export PYTHONPATH="$BIN"
+          ln -sf "$BIN/ksinvisible" /tmp/kKompas
+          xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac" /tmp/kKompas -automation >950920-native/kompas.out 2>950920-native/kompas.err &
+          WRAPPER_PID=$!
+          for i in $(seq 1 60); do
+            sleep 1
+            ss -ltnp > 950920-native/sockets.txt || true
+            if grep -q 'kKompas' 950920-native/sockets.txt; then break; fi
+          done
+          cat 950920-native/sockets.txt
+          grep -q 'kKompas' 950920-native/sockets.txt
+          python3 950920-native/convert_native.py | tee 950920-native/api-result.txt
+          kill "$WRAPPER_PID" 2>/dev/null || true
+
+      - name: Validate required native drawing
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test -s '950920-native/950920_Схема_исправлено.cdw'
+          unzip -t '950920-native/950920_Схема_исправлено.cdw'
+          sha256sum '950920-native/950920_Схема_исправлено.cdw' | tee 950920-native/cdw-sha256.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 950920-native-cdw
+          path: |
+            950920-native/*.cdw
+            950920-native/*.frw
+            950920-native/*.txt
+            950920-native/*.out
+            950920-native/*.err
+          if-no-files-found: warn
