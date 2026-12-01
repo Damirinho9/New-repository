@@ -23,8 +23,7 @@ jobs:
           echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
           sudo apt-get update
           apt-cache search 'kompas.*viewer' | tee viewer-packages.txt
-          PKG=$(apt-cache search 'kompas.*viewer' | awk '/^ascon-/{print $1; exit}')
-          test -n "$PKG"
+          PKG=ascon-kompas3d-viewer-v25
           echo "PKG=$PKG" | tee viewer-package-selected.txt
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "$PKG"
           test -x /opt/ascon/kompas3d-viewer-v25/Bin/kViewer
