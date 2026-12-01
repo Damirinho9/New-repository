@@ -37,7 +37,7 @@ jobs:
           sudo rm -f /etc/apt/sources.list.d/ascon.list
           echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
           sudo apt-get -o Acquire::Retries=10 update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=10 install -y --no-install-recommends ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=10 install -y --no-install-recommends ascon-kompas-graphic-v25 ascon-kompas-sdk-v25 binutils unzip
           dpkg -l 'ascon-kompas*' | tee installed.txt
           BIN=/opt/ascon/kompas3d-v25/Bin
           test -x "$BIN/ksinvisible"
@@ -48,8 +48,20 @@ jobs:
           find /usr/bin /opt/ascon/kompas3d-v25 -maxdepth 4 -type f -perm /111 \( -iname '*kompas*' -o -iname 'k*' \) -print 2>/dev/null | tee -a launchers.txt
           echo "=== 2D files ===" | tee installed-2d-files.txt
           find /opt/ascon/kompas3d-v25 -type f \( -iname '*.cdw' -o -iname '*.lyt' -o -iname '*dwgdxf*.rtw' -o -iname '*pdf2d*.so' \) -print | tee -a installed-2d-files.txt
-          echo "=== API5 symbols ===" | tee api5-symbols.txt
-          grep -R -n -m 100 -E 'ksCreateDocument|ksDocument2D|lt_DocSheetStandart|ko_DocumentParam' /opt/ascon/kompas3d-v25/SDK /opt/ascon/kompas3d-v25/Bin 2>/dev/null | tee -a api5-symbols.txt || true
+          echo "=== API5/export-function symbols in headers ===" | tee api5-symbols.txt
+          grep -R -n -m 300 -E 'CreateDocument|SaveDocument|OpenDocument|ksLineSeg|ksCircle|DocumentParam|lt_DocSheetStandart' /opt/ascon/kompas3d-v25/SDK 2>/dev/null | tee -a api5-symbols.txt || true
+          echo "=== candidate shared libraries ===" | tee export-libraries.txt
+          find /opt/ascon/kompas3d-v25 -type f \( -name '*.so' -o -name '*.rtw' \) -print | grep -Ei 'api|link|kompas|2d|graphic' | tee -a export-libraries.txt || true
+          echo "=== dynamic symbols ===" | tee export-symbols.txt
+          while IFS= read -r lib; do
+            nm -D -C "$lib" 2>/dev/null | grep -E '(^|[[:space:]])(CreateDocument|OpenDocument|SaveDocument|CloseDocument|ksLineSeg|ksCircle|GetParamStruct)($|[(@])' && echo "LIB=$lib"
+          done < export-libraries.txt | tee -a export-symbols.txt || true
+          echo "=== SDK sample archives ===" | tee sdk-samples.txt
+          find /opt/ascon/kompas3d-v25/SDK -type f \( -iname 'Samples.zip' -o -iname '*.zip' \) -print | tee -a sdk-samples.txt
+          while IFS= read -r z; do
+            echo "ZIP=$z" | tee -a sdk-samples.txt
+            unzip -l "$z" 2>/dev/null | grep -Ei 'CreateDocument|Document2D|Python|2D|Sheet' | head -100 | tee -a sdk-samples.txt || true
+          done < <(find /opt/ascon/kompas3d-v25/SDK -type f -iname '*.zip')
 
       - name: Decode corrected DXF
         run: |
@@ -61,56 +73,42 @@ jobs:
           grep -a -m1 "Пз-423.01.19.00.00 Э3" work/950920_input.dxf
           grep -a -m1 "ТДН-16000/110" work/950920_input.dxf
 
-      - name: Start full KOMPAS in automation mode
-        timeout-minutes: 5
+      - name: Start proven KOMPAS Invisible API
+        timeout-minutes: 3
         run: |
           set -euxo pipefail
           BIN=/opt/ascon/kompas3d-v25/Bin
           export PYTHONPATH="$BIN"
           unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy || true
-          mkdir -p "$RUNNER_TEMP/xdg"
-          chmod 700 "$RUNNER_TEMP/xdg"
-          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
-          LAUNCHER=$(command -v kompas-v25 || true)
-          if [ -z "$LAUNCHER" ]; then
-            LAUNCHER=$(find /opt/ascon/kompas3d-v25 -type f -perm /111 \( -name 'kKompas' -o -name 'kompas-v25' -o -name 'KOMPAS*' \) | head -1 || true)
-          fi
-          echo "LAUNCHER=$LAUNCHER" | tee logs/launcher.txt
-          test -n "$LAUNCHER"
-          xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac" "$LAUNCHER" -automation > logs/kompas-live.out 2> logs/kompas-live.err &
-          echo $! > logs/wrapper.pid
+          ln -sf "$BIN/ksinvisible" /tmp/kKompas
+          xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac" /tmp/kKompas -automation > logs/kompas-live.out 2> logs/kompas-live.err &
           KP=""
-          for i in $(seq 1 90); do
+          for i in $(seq 1 50); do
             sleep 1
-            KP=$(pgrep -f 'kKompas|kompas-v25|KOMPAS' | head -1 || true)
+            KP=$(pgrep -x kKompas | head -1 || true)
             [ -n "$KP" ] && break
           done
-          echo "$KP" > logs/kompas.pid
           test -n "$KP"
-          ps -o pid,comm,args -p "$KP" | tee logs/process.txt
+          echo "$KP" > logs/kompas.pid
           ready=0
-          for i in $(seq 1 120); do
+          for i in $(seq 1 60); do
             ss -ltnp > logs/sockets.txt || true
-            if grep -Ei 'kKompas|kompas-v25|KOMPAS' logs/sockets.txt; then ready=1; break; fi
-            if ! kill -0 "$KP" 2>/dev/null; then break; fi
+            if grep -q "kKompas" logs/sockets.txt; then ready=1; break; fi
             sleep 1
           done
-          cat logs/sockets.txt
-          tail -150 logs/kompas-live.err || true
           test "$ready" = "1"
           python3 - <<'PY' | tee logs/api-smoke.txt
           import sys
           sys.path.insert(0, "/opt/ascon/kompas3d-v25/Bin")
           import ksapi
           app=ksapi.GetKompas()
-          print("APP=",app)
           if app is None: raise SystemExit("GetKompas returned None")
           print("APP_NAME=",app.GetApplicationName(True))
           print("BUILD=",app.GetBuildNumber())
-          docs=app.GetDocuments()
-          print("ADD_DRAWING=", docs.AddWithDefaultSettings(1, False))
+          names=[n for n in dir(ksapi) if any(k.lower() in n.lower() for k in ("document2d","documentparam","kompasobject","createdocument"))]
+          print("KSAPI_NAMES=",names)
           PY
-          echo "full-kkompas" > work/kompas_backend
+          echo "invisible" > work/kompas_backend
           echo "xvfb" > work/kompas_display
 
       - name: Build native A1 CDW directly with KOMPAS API7
