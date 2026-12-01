@@ -61,7 +61,7 @@ async function main(){
       const res=await context.request.get(scripts[i]);
       const body=await res.text();
       fs.writeFileSync('automation-7352466/unislide-probe/bundle-'+i+'.js',body);
-      const found=[...body.matchAll(/(?:https?:\\/\\/[^"'\\s)]+|\\/api\\/[A-Za-z0-9_?&=\\/{}:.-]+|api\\.[A-Za-z0-9_.-]+|graphql[A-Za-z0-9_?&=\\/.-]*)/g)].map(m=>m[0]);
+      const found=[]; for (const token of body.split(/[\\s\"'<>]+/)) { if (/^(https?:|\\/api\\/|api\\.|graphql)/i.test(token)) found.push(token.slice(0,500)); }
       endpoints.push(...found);
     }catch(e){}
   }
