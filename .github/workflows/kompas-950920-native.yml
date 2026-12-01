@@ -9,22 +9,23 @@ jobs:
   install-kompas:
     runs-on: ubuntu-24.04
     steps:
-      - name: Add ASCON personal repository
+      - name: Add ASCON repositories
         run: |
           set -euxo pipefail
           sudo apt-get update
           sudo apt-get install -y ca-certificates curl gnupg libxcb-res0 libxcb-xkb1 libxcb-xinput0 xvfb
+          echo "deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main" | sudo tee /etc/apt/sources.list.d/ascon-stable.list
           echo "deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main" | sudo tee /etc/apt/sources.list.d/ascon-personal.list
           sudo apt-get update
-          apt-cache show ascon-kompas-study-v25 | sed -n '1,160p'
+          apt-cache policy ascon-kompas-graphic-v25 ascon-kompas-study-v25
       - name: Install minimal KOMPAS Study v25
         run: |
           set -euxo pipefail
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ascon-kompas-study-v25
           echo "---- installed ASCON packages ----"
-          dpkg -l 'ascon*' | sed -n '1,200p'
-          echo "---- /opt/ascon ----"
-          find /opt/ascon -maxdepth 4 -type f \( -name 'kStudy' -o -name 'ksinvisible' -o -name 'ksapi.py' -o -name 'dwgdxfImp.rtw' -o -name '*.rtw' \) -print | sed -n '1,250p'
+          dpkg -l 'ascon*' | sed -n '1,240p'
+          echo "---- KOMPAS files ----"
+          find /opt/ascon -maxdepth 5 -type f \( -name 'kStudy' -o -name 'ksinvisible' -o -name 'ksapi.py' -o -name 'constants.py' -o -name 'dwgdxfImp.rtw' -o -name '*.rtw' \) -print | sed -n '1,300p'
           echo "---- commands ----"
           command -v kompas-study-v25 || true
           command -v kompas-v25 || true
