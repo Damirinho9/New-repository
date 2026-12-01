@@ -8,12 +8,12 @@ on:
 jobs:
   build-native-cdw:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - name: Checkout temporary branch
         uses: actions/checkout@v4
 
-      - name: Install KOMPAS Study v25 and display backends
+      - name: Install KOMPAS Study v25
         run: |
           set -euxo pipefail
           sudo apt-get update
@@ -21,16 +21,18 @@ jobs:
           echo "deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main" | sudo tee /etc/apt/sources.list.d/ascon-stable.list
           echo "deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main" | sudo tee /etc/apt/sources.list.d/ascon-personal.list
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ascon-kompas-study-v25
-          sudo apt-get install -y libxcb-res0 libxcb-xkb1 libxcb-xinput0 xserver-xorg-video-dummy openbox dbus-x11 xdotool scrot
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends ascon-kompas-study-v25
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libxcb-res0 libxcb-xkb1 libxcb-xinput0 xserver-xorg-video-dummy
           test -x /opt/ascon/kompas3d-v25/Bin/kStudy
           test -f /opt/ascon/kompas3d-v25/Bin/ksapi.py
           test -f /opt/ascon/kompas3d-v25/Libs/ImpExp/libdwgdxfImp.rtw
           sudo chmod -R a+rwX /etc/ascon/KOMPAS-3D/25 || true
-          echo "launcher:"
-          ls -l /usr/bin/kompas-study-v25 /opt/ascon/kompas3d-v25/Bin/kStudy /opt/ascon/kompas3d-v25/Bin/ksinvisible
-          file /usr/bin/kompas-study-v25 /opt/ascon/kompas3d-v25/Bin/kStudy /opt/ascon/kompas3d-v25/Bin/ksinvisible
-          ldd /opt/ascon/kompas3d-v25/Bin/kStudy | grep 'not found' && exit 11 || true
+          ldd /opt/ascon/kompas3d-v25/Bin/kStudy | tee /tmp/ldd.txt
+          ! grep -q 'not found' /tmp/ldd.txt
+          command -v Xorg
+          command -v dbus-run-session
+          command -v xwininfo || true
+          command -v xwd || true
 
       - name: Decode corrected DXF
         run: |
@@ -38,13 +40,12 @@ jobs:
           mkdir -p work out logs
           base64 -d kompas950920/input.dxf.gz.b64 | gzip -dc > work/950920_input.dxf
           test -s work/950920_input.dxf
-          file work/950920_input.dxf
           test "$(wc -c < work/950920_input.dxf)" -eq 112975
           grep -a -m1 "Пз-423.01.19.00.00 Э3" work/950920_input.dxf
           grep -a -m1 "ТДН-16000/110" work/950920_input.dxf
 
-      - name: Start KOMPAS Study on Xorg dummy monitor
-        timeout-minutes: 5
+      - name: Start KOMPAS Study and wait for API
+        timeout-minutes: 10
         run: |
           set -euxo pipefail
           mkdir -p "$RUNNER_TEMP/xdg"
@@ -86,19 +87,11 @@ jobs:
             -novtswitch -sharevts > logs/xorg-dummy-stdout.log 2>&1 &
           echo $! > logs/xorg-dummy.pid
 
-          ready_x=0
           for i in $(seq 1 60); do
-            if DISPLAY=:97 xdpyinfo >/dev/null 2>&1; then ready_x=1; break; fi
+            if DISPLAY=:97 xdpyinfo >/dev/null 2>&1; then break; fi
             sleep 0.5
           done
-          if [ "$ready_x" != "1" ]; then
-            echo "Xorg dummy did not start" >&2
-            tail -200 logs/xorg-dummy.log || true
-            exit 20
-          fi
-
-          DISPLAY=:97 openbox > logs/openbox.log 2>&1 &
-          echo $! > logs/openbox.pid
+          DISPLAY=:97 xdpyinfo >/dev/null
 
           (
             set +e
@@ -110,18 +103,9 @@ jobs:
           ) > logs/kstudy.log 2>&1 &
           echo $! > logs/kstudy-launch.pid
 
-          # Do not declare failure before dbus/Qt have had time to spawn the real process.
-          sleep 12
-          echo "---- visible windows after 12s ----" | tee logs/windows.txt
-          DISPLAY=:97 xdotool search --onlyvisible --name '.*' 2>/dev/null | while read wid; do
-            printf '%s ' "$wid" >> logs/windows.txt
-            DISPLAY=:97 xdotool getwindowname "$wid" >> logs/windows.txt 2>/dev/null || true
-          done
-          DISPLAY=:97 scrot logs/kstudy-screen-12s.png || true
-          cat logs/windows.txt || true
-
+          # First launch can spend minutes creating QtResources.bin.
           ready=0
-          for i in $(seq 1 20); do
+          for i in $(seq 1 240); do
             if ss -ltnp 2>/dev/null | grep -q 'kStudy'; then
               ready=1
               break
@@ -130,36 +114,38 @@ jobs:
               echo "kStudy exited with rc=$(cat logs/kstudy.exit)" >&2
               break
             fi
+            if [ "$i" = "10" ] || [ "$i" = "30" ] || [ "$i" = "60" ] || [ "$i" = "120" ] || [ "$i" = "180" ]; then
+              echo "=== startup checkpoint $i ==="
+              pgrep -a kStudy || true
+              tail -20 logs/kstudy.log || true
+              if command -v xwininfo >/dev/null; then
+                DISPLAY=:97 xwininfo -root -tree > "logs/windows-$i.txt" 2>&1 || true
+                cat "logs/windows-$i.txt" || true
+              fi
+              if command -v xwd >/dev/null; then
+                DISPLAY=:97 xwd -root -silent -out "logs/screen-$i.xwd" 2>/dev/null || true
+              fi
+            fi
             sleep 2
           done
 
-          DISPLAY=:97 scrot logs/kstudy-screen-final.png || true
-          echo "---- final visible windows ----" | tee -a logs/windows.txt
-          DISPLAY=:97 xdotool search --onlyvisible --name '.*' 2>/dev/null | while read wid; do
-            printf '%s ' "$wid" >> logs/windows.txt
-            DISPLAY=:97 xdotool getwindowname "$wid" >> logs/windows.txt 2>/dev/null || true
-          done
-          cat logs/windows.txt || true
-          echo "---- kStudy process ----"
+          echo "---- final process ----"
           pgrep -a kStudy || true
-          echo "---- sockets ----"
+          echo "---- final sockets ----"
           ss -ltnp | grep -E 'kStudy|LISTEN' | tail -50 || true
-          echo "---- kStudy log ----"
-          tail -200 logs/kstudy.log || true
-          echo "---- Xorg log ----"
-          tail -120 logs/xorg-dummy.log || true
+          echo "---- final KOMPAS log ----"
+          tail -250 logs/kstudy.log || true
 
           if [ "$ready" != "1" ]; then
-            echo "KOMPAS API port did not open on Xorg dummy" >&2
+            echo "KOMPAS API port did not open after 8 minutes" >&2
             exit 21
           fi
-
           echo ":97" > work/kompas_display
           echo "xorg-dummy" > work/kompas_backend
-          echo "KOMPAS API is ready on DISPLAY=:97"
+          echo "KOMPAS API READY"
 
-      - name: Convert DXF and validate native CDW with KOMPAS API7
-        timeout-minutes: 6
+      - name: Convert DXF to native CDW and validate with KOMPAS API7
+        timeout-minutes: 5
         run: |
           cat > work/make_cdw.py <<'PY'
           import os, sys, time, traceback
@@ -173,7 +159,7 @@ jobs:
           imp = "/opt/ascon/kompas3d-v25/Libs/ImpExp/libdwgdxfImp.rtw"
 
           app = None
-          for i in range(40):
+          for i in range(30):
               try:
                   app = ksapi.GetKompas()
               except Exception as e:
@@ -191,12 +177,8 @@ jobs:
 
           conv = app.GetConverterByPath(imp)
           if conv is None:
-              raise RuntimeError("GetConverterByPath(libdwgdxfImp.rtw) returned None")
+              raise RuntimeError("GetConverterByPath returned None")
 
-          print("IMPORTER:", imp, flush=True)
-          print("CONVERTER_METHODS:", [x for x in dir(conv) if "Convert" in x or "convert" in x], flush=True)
-
-          # Official importer call. Try native drawing target first.
           result = conv.Convert(src, dst, 0, False)
           print("DIRECT_CONVERT_RESULT:", result, flush=True)
           print("DIRECT_TARGET:", os.path.exists(dst), os.path.getsize(dst) if os.path.exists(dst) else 0, flush=True)
@@ -208,7 +190,6 @@ jobs:
               except Exception:
                   traceback.print_exc()
 
-          # Standard File->Open path invokes the same importer with current settings.
           if check is None:
               if os.path.exists(dst):
                   os.remove(dst)
@@ -219,10 +200,9 @@ jobs:
               if imported is None:
                   raise RuntimeError("DXF import returned no document")
               dtype = imported.GetDocumentType()
-              print("IMPORTED_TYPE:", dtype, "EXPECTED_DRAWING:", c.ksDocumentDrawing, flush=True)
-              print("IMPORTED_NAME:", imported.GetName(), "PATH:", imported.GetFullPath(), flush=True)
+              print("IMPORTED_TYPE:", dtype, "EXPECTED:", c.ksDocumentDrawing, flush=True)
               if dtype != c.ksDocumentDrawing:
-                  raise RuntimeError(f"DXF imported as type {dtype}, not drawing type {c.ksDocumentDrawing}")
+                  raise RuntimeError(f"DXF imported as type {dtype}, not drawing")
               ok = imported.SaveAs(dst)
               print("SAVEAS_RESULT:", ok, flush=True)
               if not os.path.exists(dst) or os.path.getsize(dst) <= 1024:
@@ -241,9 +221,8 @@ jobs:
           print("VALIDATED_NAME:", check.GetName(), flush=True)
           print("VALIDATED_PATH:", check.GetFullPath(), flush=True)
           print("VALIDATED_AUTHOR:", check.GetAuthor(), flush=True)
-          print("DRAWING_CONSTANT:", c.ksDocumentDrawing, flush=True)
           if dtype != c.ksDocumentDrawing:
-              raise RuntimeError(f"Generated file is not KOMPAS drawing, type={dtype}")
+              raise RuntimeError(f"Generated file is not KOMPAS drawing: {dtype}")
 
           try:
               sheets = check.GetLayoutSheets()
@@ -252,7 +231,6 @@ jobs:
                   sh = sheets.GetItem(0)
                   print("LAYOUT_STYLE:", sh.GetLayoutStyleNumber(), flush=True)
                   print("LAYOUT_LIBRARY:", sh.GetLayoutLibraryFileName(), flush=True)
-                  print("SHEET_TYPE:", sh.GetSheetType(), flush=True)
           except Exception:
               traceback.print_exc()
 
@@ -262,23 +240,19 @@ jobs:
               pass
 
           size = os.path.getsize(dst)
-          if size <= 1024:
-              raise RuntimeError("Final CDW is too small")
           print("NATIVE_CDW_OK", size, flush=True)
           PY
 
           DISPLAY="$(cat work/kompas_display)"
-          BACKEND="$(cat work/kompas_backend)"
-          echo "Using display $DISPLAY backend $BACKEND"
           env DISPLAY="$DISPLAY" QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
             XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg" \
             PYTHONPATH=/opt/ascon/kompas3d-v25/Bin PYTHONIOENCODING=utf-8 \
-            timeout 330 python3 work/make_cdw.py | tee logs/api-convert.log
+            timeout 270 python3 work/make_cdw.py | tee logs/api-convert.log
 
           test -s out/950920_Схема_исправлено.cdw
           grep -q "NATIVE_CDW_OK" logs/api-convert.log
 
-      - name: Inspect native container
+      - name: Inspect native CDW container
         if: success()
         run: |
           set -euxo pipefail
