@@ -1,15 +1,15 @@
-name: automation-7352466-unislide-module
+name: automation-7352466-unislide-find-module
 
 on:
   push:
     branches:
       - automation-7352466
     paths:
-      - 'automation-7352466/probe-unislide-module.js'
+      - 'automation-7352466/find-unislide-module.js'
       - '.github/workflows/automation-7352466-learningapps-probe.yml'
 
 jobs:
-  probe:
+  find:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -17,5 +17,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Inspect Unislide createDeck module
-        run: node automation-7352466/probe-unislide-module.js
+      - name: Find API module
+        run: node automation-7352466/find-unislide-module.js
