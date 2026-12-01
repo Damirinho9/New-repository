@@ -1,0 +1,23 @@
+name: Fetch public native CDW sample
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/fetch-cdw-sample.yml'
+
+jobs:
+  fetch:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch public KOMPAS CDW sample
+        run: |
+          curl -L --fail --retry 3 -o sample.cdw 'https://raw.githubusercontent.com/turovnikoff/kompas-3d-viewer/main/examples/bolted_plate/Bolted%20plate%20drawing.cdw'
+          file sample.cdw
+          sha256sum sample.cdw
+          unzip -t sample.cdw
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-cdw-sample
+          path: sample.cdw
