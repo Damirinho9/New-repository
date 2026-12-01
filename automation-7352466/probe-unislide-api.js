@@ -10,11 +10,9 @@ async function hit(method,path,body){
 }
 async function main(){
   await hit('GET','/api/auth/me');
-  await hit('GET','/api/presentations/');
-  await hit('GET','/api/presentations');
-  await hit('GET','/api/presentations?uid=test');
-  await hit('OPTIONS','/api/presentations/');
-  // One minimal creation attempt only. If anonymous creation is supported this is the desired user-requested resource.
-  await hit('POST','/api/presentations/',{title:'Внутренняя политика царя Алексея Михайловича'});
+  await hit('GET','/presentations');
+  await hit('GET','/presentations?uid=test');
+  await hit('OPTIONS','/presentations');
+  await hit('POST','/presentations',{title:'Внутренняя политика царя Алексея Михайловича'});
 }
 main().catch(e=>{console.error(e);process.exit(1)});
