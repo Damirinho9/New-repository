@@ -1,15 +1,15 @@
-name: automation-7352466-unislide-find-module
+name: automation-7352466-unislide-anon-create
 
 on:
   push:
     branches:
       - automation-7352466
     paths:
-      - 'automation-7352466/find-unislide-module.js'
+      - 'automation-7352466/test-unislide-ai-anon.js'
       - '.github/workflows/automation-7352466-learningapps-probe.yml'
 
 jobs:
-  find:
+  test:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -17,5 +17,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Find API module
-        run: node automation-7352466/find-unislide-module.js
+      - name: Test anonymous Unislide AI deck creation
+        run: node automation-7352466/test-unislide-ai-anon.js
