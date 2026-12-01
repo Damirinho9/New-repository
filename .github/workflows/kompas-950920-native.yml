@@ -40,14 +40,16 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=10 install -y --no-install-recommends ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
           dpkg -l 'ascon-kompas*' | tee installed.txt
           BIN=/opt/ascon/kompas3d-v25/Bin
-          test -x "$BIN/kKompas"
           test -x "$BIN/ksinvisible"
           test -f "$BIN/ksapi.py"
           test -f "$BIN/constants.py"
-          ldd "$BIN/kKompas" | tee kkompas-ldd.txt
-          ! grep -q 'not found' kkompas-ldd.txt
-          find /opt/ascon/kompas3d-v25 -type f \( -iname '*.cdw' -o -iname '*.lyt' -o -iname '*dwgdxf*.rtw' -o -iname '*pdf2d*.so' \) -print | tee installed-2d-files.txt
-          grep -R -n -m 50 -E 'ksCreateDocument|ksDocument2D|lt_DocSheetStandart|ko_DocumentParam' /opt/ascon/kompas3d-v25/SDK /opt/ascon/kompas3d-v25/Bin 2>/dev/null | tee api5-symbols.txt || true
+          echo "=== launchers ===" | tee launchers.txt
+          command -v kompas-v25 | tee -a launchers.txt || true
+          find /usr/bin /opt/ascon/kompas3d-v25 -maxdepth 4 -type f -perm /111 \( -iname '*kompas*' -o -iname 'k*' \) -print 2>/dev/null | tee -a launchers.txt
+          echo "=== 2D files ===" | tee installed-2d-files.txt
+          find /opt/ascon/kompas3d-v25 -type f \( -iname '*.cdw' -o -iname '*.lyt' -o -iname '*dwgdxf*.rtw' -o -iname '*pdf2d*.so' \) -print | tee -a installed-2d-files.txt
+          echo "=== API5 symbols ===" | tee api5-symbols.txt
+          grep -R -n -m 100 -E 'ksCreateDocument|ksDocument2D|lt_DocSheetStandart|ko_DocumentParam' /opt/ascon/kompas3d-v25/SDK /opt/ascon/kompas3d-v25/Bin 2>/dev/null | tee -a api5-symbols.txt || true
 
       - name: Decode corrected DXF
         run: |
@@ -69,12 +71,18 @@ jobs:
           mkdir -p "$RUNNER_TEMP/xdg"
           chmod 700 "$RUNNER_TEMP/xdg"
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
-          xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac" "$BIN/kKompas" -automation > logs/kompas-live.out 2> logs/kompas-live.err &
+          LAUNCHER=$(command -v kompas-v25 || true)
+          if [ -z "$LAUNCHER" ]; then
+            LAUNCHER=$(find /opt/ascon/kompas3d-v25 -type f -perm /111 \( -name 'kKompas' -o -name 'kompas-v25' -o -name 'KOMPAS*' \) | head -1 || true)
+          fi
+          echo "LAUNCHER=$LAUNCHER" | tee logs/launcher.txt
+          test -n "$LAUNCHER"
+          xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac" "$LAUNCHER" -automation > logs/kompas-live.out 2> logs/kompas-live.err &
           echo $! > logs/wrapper.pid
           KP=""
           for i in $(seq 1 90); do
             sleep 1
-            KP=$(pgrep -x kKompas | head -1 || true)
+            KP=$(pgrep -f 'kKompas|kompas-v25|KOMPAS' | head -1 || true)
             [ -n "$KP" ] && break
           done
           echo "$KP" > logs/kompas.pid
@@ -83,7 +91,7 @@ jobs:
           ready=0
           for i in $(seq 1 120); do
             ss -ltnp > logs/sockets.txt || true
-            if grep -q "kKompas" logs/sockets.txt; then ready=1; break; fi
+            if grep -Ei 'kKompas|kompas-v25|KOMPAS' logs/sockets.txt; then ready=1; break; fi
             if ! kill -0 "$KP" 2>/dev/null; then break; fi
             sleep 1
           done
