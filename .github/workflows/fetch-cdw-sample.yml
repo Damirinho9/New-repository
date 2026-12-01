@@ -11,13 +11,17 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch public KOMPAS CDW sample
+      - name: Fetch matching public KOMPAS CDW and FRW samples
         run: |
           curl -L --fail --retry 3 -o sample.cdw 'https://raw.githubusercontent.com/turovnikoff/kompas-3d-viewer/main/examples/bolted_plate/Bolted%20plate%20drawing.cdw'
-          file sample.cdw
-          sha256sum sample.cdw
+          curl -L --fail --retry 3 -o sample.frw 'https://raw.githubusercontent.com/turovnikoff/kompas-3d-viewer/main/examples/bolted_plate/Bolted%20plate%20fragment.frw'
+          file sample.cdw sample.frw
+          sha256sum sample.cdw sample.frw
           unzip -t sample.cdw
+          unzip -t sample.frw
       - uses: actions/upload-artifact@v4
         with:
-          name: public-cdw-sample
-          path: |\n            sample.cdw\n            sample.frw
+          name: public-cdw-frw-samples
+          path: |
+            sample.cdw
+            sample.frw
