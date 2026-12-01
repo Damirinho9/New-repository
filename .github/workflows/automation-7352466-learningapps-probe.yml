@@ -11,20 +11,21 @@ on:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-      - name: Install Playwright
+          node-version: '24'
+      - name: Install browser driver only
         run: |
           npm init -y
-          npm install playwright@1.50.1
-          npx playwright install --with-deps chromium
+          npm install playwright-core@latest
+          which google-chrome || which google-chrome-stable || which chromium || which chromium-browser || true
       - name: Run probe
         run: node automation-7352466/probe.js
       - name: Upload probe artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: learningapps-probe
