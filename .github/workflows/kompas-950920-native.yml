@@ -136,7 +136,7 @@ jobs:
           for p in (dst,pdf):
               if os.path.exists(p): os.remove(p)
 
-          doc=docs.Add(c.ksDocumentDrawing,True)
+          doc=docs.AddWithDefaultSettings(c.ksDocumentDrawing,True)
           if doc is None:
               raise RuntimeError("Could not create ksDocumentDrawing")
           print("NEW_DOC_TYPE",doc.GetDocumentType(),"EXPECTED",c.ksDocumentDrawing,flush=True)
