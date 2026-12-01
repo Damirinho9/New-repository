@@ -1,11 +1,11 @@
-name: automation-7352466-unislide-create-probe
+name: automation-7352466-unislide-module
 
 on:
   push:
     branches:
       - automation-7352466
     paths:
-      - 'automation-7352466/probe-unislide-create.js'
+      - 'automation-7352466/probe-unislide-module.js'
       - '.github/workflows/automation-7352466-learningapps-probe.yml'
 
 jobs:
@@ -17,5 +17,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Inspect public Unislide create chunks
-        run: node automation-7352466/probe-unislide-create.js
+      - name: Inspect Unislide createDeck module
+        run: node automation-7352466/probe-unislide-module.js
