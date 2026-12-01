@@ -1,32 +1,31 @@
-name: automation-7352466-learningapps-quiz
+name: automation-7352466-online-cards-qa
 
 on:
   push:
     branches:
       - automation-7352466
     paths:
-      - 'automation-7352466/create3api.js'
+      - 'automation-7352466/verify-cards.js'
       - '.github/workflows/automation-7352466-learningapps-probe.yml'
 
 jobs:
-  create-quiz:
+  verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Install browser driver only
+      - name: Install browser driver
         run: |
           npm init -y
           npm install playwright-core@latest
-          which google-chrome || which google-chrome-stable || which chromium || true
-      - name: Create LearningApps quiz via official API
-        run: node automation-7352466/create3api.js
-      - name: Upload result
+      - name: Verify online cards
+        run: node automation-7352466/verify-cards.js
+      - name: Upload QA
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: learningapps-quiz
-          path: automation-7352466/output-quiz
+          name: online-cards-qa
+          path: automation-7352466/cards-qa
