@@ -8,16 +8,19 @@ on:
 jobs:
   build-native-cdw:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 40
     steps:
       - name: Checkout temporary branch
         uses: actions/checkout@v4
 
-      - name: Install KOMPAS Study v25
+      - name: Install KOMPAS Study v25 and display backends
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y ca-certificates curl gnupg libxcb-res0 libxcb-xkb1 libxcb-xinput0 xvfb openbox x11-apps dbus-x11
+          sudo apt-get install -y ca-certificates curl gnupg \
+            libxcb-res0 libxcb-xkb1 libxcb-xinput0 \
+            xvfb openbox x11-apps x11-xserver-utils dbus-x11 \
+            xserver-xorg-video-dummy xserver-xephyr tigervnc-standalone-server xdotool
           echo "deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main" | sudo tee /etc/apt/sources.list.d/ascon-stable.list
           echo "deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main" | sudo tee /etc/apt/sources.list.d/ascon-personal.list
           sudo apt-get update
@@ -25,6 +28,11 @@ jobs:
           test -x /opt/ascon/kompas3d-v25/Bin/kStudy
           test -f /opt/ascon/kompas3d-v25/Bin/ksapi.py
           test -f /opt/ascon/kompas3d-v25/Libs/ImpExp/libdwgdxfImp.rtw
+          sudo chmod -R a+rwX /etc/ascon/KOMPAS-3D/25 || true
+          echo "launcher:"
+          ls -l /usr/bin/kompas-study-v25 /opt/ascon/kompas3d-v25/Bin/kStudy /opt/ascon/kompas3d-v25/Bin/ksinvisible
+          file /usr/bin/kompas-study-v25 /opt/ascon/kompas3d-v25/Bin/kStudy /opt/ascon/kompas3d-v25/Bin/ksinvisible
+          ldd /opt/ascon/kompas3d-v25/Bin/kStudy | grep 'not found' && exit 11 || true
 
       - name: Decode corrected DXF
         run: |
@@ -33,53 +41,143 @@ jobs:
           base64 -d kompas950920/input.dxf.gz.b64 | gzip -dc > work/950920_input.dxf
           test -s work/950920_input.dxf
           file work/950920_input.dxf
-          wc -c work/950920_input.dxf
-          grep -a -m1 "Пз-423" work/950920_input.dxf || true
-          grep -a -m1 "ТДН-16000" work/950920_input.dxf || true
+          test "$(wc -c < work/950920_input.dxf)" -eq 112975
+          grep -a -m1 "Пз-423.01.19.00.00 Э3" work/950920_input.dxf
+          grep -a -m1 "ТДН-16000/110" work/950920_input.dxf
 
-      - name: Start real KOMPAS Study under X11
+      - name: Start KOMPAS Study on a real X server
+        timeout-minutes: 8
         run: |
           set -euxo pipefail
-          export DISPLAY=:99
-          export LIBGL_ALWAYS_SOFTWARE=1
-          export QT_QPA_PLATFORM=xcb
+          mkdir -p "$RUNNER_TEMP/xdg"
+          chmod 700 "$RUNNER_TEMP/xdg"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
           unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy || true
 
-          Xvfb :99 -screen 0 1920x1080x24 -ac +extension GLX +extension RANDR +render -noreset > logs/xvfb.log 2>&1 &
-          echo $! > logs/xvfb.pid
-          sleep 2
-          DISPLAY=:99 openbox > logs/openbox.log 2>&1 &
-          echo $! > logs/openbox.pid
+          wait_x() {
+            local d="$1"
+            for i in $(seq 1 50); do
+              if DISPLAY="$d" xdpyinfo >/dev/null 2>&1; then return 0; fi
+              sleep 0.2
+            done
+            return 1
+          }
 
-          sudo -E env DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb HOME=/root \
-            bash -lc 'unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy; cd /opt/ascon/kompas3d-v25/Bin; exec dbus-run-session -- ./kStudy' \
-            > logs/kstudy.log 2>&1 &
-          echo $! > logs/kstudy-launch.pid
+          kill_kompas() {
+            pkill -9 -x kStudy >/dev/null 2>&1 || true
+            sleep 1
+          }
 
-          ready=0
-          for i in $(seq 1 90); do
-            if sudo ss -ltnp 2>/dev/null | grep -q 'kStudy'; then
-              ready=1
-              break
-            fi
-            if ! pgrep -x kStudy >/dev/null 2>&1; then
-              echo "kStudy process is not running"
-              break
-            fi
-            sleep 2
-          done
+          try_kompas() {
+            local d="$1"
+            local tag="$2"
+            kill_kompas
+            rm -f "logs/${tag}.exit"
+            DISPLAY="$d" openbox >"logs/${tag}-openbox.log" 2>&1 &
+            sleep 1
+            (
+              set +e
+              export DISPLAY="$d" QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+              unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+              cd /opt/ascon/kompas3d-v25/Bin
+              dbus-run-session -- ./kStudy
+              echo $? > "$GITHUB_WORKSPACE/logs/${tag}.exit"
+            ) >"logs/${tag}-kstudy.log" 2>&1 &
+            echo $! >"logs/${tag}-launcher.pid"
 
-          echo "---- process ----"
-          pgrep -a kStudy || true
-          echo "---- sockets ----"
-          sudo ss -ltnp | grep -E 'kStudy|LISTEN' | tail -40 || true
-          echo "---- KOMPAS log tail ----"
-          tail -120 logs/kstudy.log || true
+            # Give dbus-run-session and Qt time to actually spawn kStudy.
+            sleep 5
+            for i in $(seq 1 30); do
+              if ss -ltnp 2>/dev/null | grep -q 'kStudy'; then
+                echo "$d" > work/kompas_display
+                echo "$tag" > work/kompas_backend
+                echo "KOMPAS API opened on backend=$tag display=$d"
+                pgrep -a kStudy || true
+                ss -ltnp | grep kStudy || true
+                return 0
+              fi
+              if [ -f "logs/${tag}.exit" ]; then
+                echo "kStudy exited on $tag with rc=$(cat "logs/${tag}.exit")"
+                tail -120 "logs/${tag}-kstudy.log" || true
+                return 1
+              fi
+              sleep 2
+            done
+            echo "No API socket on $tag"
+            pgrep -a kStudy || true
+            tail -120 "logs/${tag}-kstudy.log" || true
+            return 1
+          }
 
-          if [ "$ready" != "1" ]; then
-            echo "KOMPAS API port did not open" >&2
-            exit 21
+          # 1) Xorg with dummy video driver: a full Xorg server with a virtual monitor.
+          cat > work/xorg-dummy.conf <<'EOF'
+          Section "ServerFlags"
+            Option "AutoAddDevices" "false"
+            Option "DontVTSwitch" "true"
+            Option "AllowMouseOpenFail" "true"
+          EndSection
+          Section "Device"
+            Identifier "DummyDevice"
+            Driver "dummy"
+            VideoRam 256000
+          EndSection
+          Section "Monitor"
+            Identifier "DummyMonitor"
+            HorizSync 28.0-80.0
+            VertRefresh 48.0-75.0
+            Modeline "1920x1080" 148.50 1920 2008 2052 2200 1080 1084 1089 1125
+          EndSection
+          Section "Screen"
+            Identifier "DummyScreen"
+            Device "DummyDevice"
+            Monitor "DummyMonitor"
+            DefaultDepth 24
+            SubSection "Display"
+              Depth 24
+              Modes "1920x1080"
+            EndSubSection
+          EndSection
+          EOF
+
+          sudo Xorg :97 -config "$GITHUB_WORKSPACE/work/xorg-dummy.conf" -noreset -nolisten tcp -ac \
+            -logfile "$GITHUB_WORKSPACE/logs/xorg-dummy.log" -novtswitch -sharevts \
+            > logs/xorg-dummy-stdout.log 2>&1 &
+          echo $! > logs/xorg-dummy.pid
+          if wait_x :97 && try_kompas :97 xorg-dummy; then
+            exit 0
           fi
+          kill_kompas
+
+          # 2) TigerVNC's X server. It behaves as a full X11 server, not Xvfb.
+          XVNC="$(command -v Xtigervnc || command -v Xvnc || true)"
+          if [ -n "$XVNC" ]; then
+            "$XVNC" :96 -geometry 1920x1080 -depth 24 -SecurityTypes None -localhost no \
+              > logs/xvnc.log 2>&1 &
+            echo $! > logs/xvnc.pid
+            if wait_x :96 && try_kompas :96 xvnc; then
+              exit 0
+            fi
+            kill_kompas
+          fi
+
+          # 3) Xephyr nested inside Xvfb, matching the proven KOMPAS nested launcher topology.
+          Xvfb :99 -screen 0 2048x1200x24 -ac +extension GLX +extension RANDR +render -noreset \
+            > logs/xvfb-host.log 2>&1 &
+          echo $! > logs/xvfb-host.pid
+          if wait_x :99; then
+            DISPLAY=:99 Xephyr :5 -ac -resizeable -screen 1920x1080 -no-host-grab \
+              > logs/xephyr.log 2>&1 &
+            echo $! > logs/xephyr.pid
+            if wait_x :5 && try_kompas :5 xephyr; then
+              exit 0
+            fi
+          fi
+
+          echo "All X backends failed to expose the KOMPAS API" >&2
+          echo "---- Xorg ----"; tail -120 logs/xorg-dummy.log || true
+          echo "---- Xvnc ----"; tail -120 logs/xvnc.log || true
+          echo "---- Xephyr ----"; tail -120 logs/xephyr.log || true
+          exit 21
 
       - name: Convert DXF and validate native CDW with KOMPAS API7
         timeout-minutes: 6
@@ -95,64 +193,59 @@ jobs:
           dst = os.path.abspath("out/950920_Схема_исправлено.cdw")
           imp = "/opt/ascon/kompas3d-v25/Libs/ImpExp/libdwgdxfImp.rtw"
 
-          print("source:", src, os.path.getsize(src))
-          print("target:", dst)
-          print("importer:", imp, os.path.exists(imp))
-
           app = None
-          for i in range(30):
+          for i in range(40):
               try:
                   app = ksapi.GetKompas()
               except Exception as e:
-                  print("GetKompas attempt", i, repr(e))
+                  print("GetKompas", i, repr(e), flush=True)
               if app is not None:
                   break
-              time.sleep(2)
+              time.sleep(1)
           if app is None:
               raise RuntimeError("KOMPAS API connection not established")
 
-          print("application:", app.GetApplicationName(True))
-          print("app converter methods:", [x for x in dir(app) if "Convert" in x or "convert" in x])
-
+          print("APPLICATION:", app.GetApplicationName(True), flush=True)
           docs = app.GetDocuments()
           if os.path.exists(dst):
               os.remove(dst)
 
-          # First choice: official DWG/DXF importer directly into requested CDW.
           conv = app.GetConverterByPath(imp)
           if conv is None:
-              raise RuntimeError("GetConverterByPath returned None")
-          print("converter type:", type(conv), "methods:", [x for x in dir(conv) if "Convert" in x or "convert" in x])
+              raise RuntimeError("GetConverterByPath(libdwgdxfImp.rtw) returned None")
 
+          print("IMPORTER:", imp, flush=True)
+          print("CONVERTER_METHODS:", [x for x in dir(conv) if "Convert" in x or "convert" in x], flush=True)
+
+          # Official importer call. Try native drawing target first.
           result = conv.Convert(src, dst, 0, False)
-          print("Converter.Convert ->", result)
-          print("target exists:", os.path.exists(dst), "size:", os.path.getsize(dst) if os.path.exists(dst) else 0)
+          print("DIRECT_CONVERT_RESULT:", result, flush=True)
+          print("DIRECT_TARGET:", os.path.exists(dst), os.path.getsize(dst) if os.path.exists(dst) else 0, flush=True)
 
-          # If the converter created a file, KOMPAS itself must recognize it as a drawing.
           check = None
           if os.path.exists(dst) and os.path.getsize(dst) > 1024:
               try:
                   check = docs.Open(dst, True, True)
               except Exception:
                   traceback.print_exc()
-                  check = None
 
-          # Fallback: regular Open(DXF) uses the same importer with current settings.
+          # Standard File->Open path invokes the same importer with current settings.
           if check is None:
-              print("Direct conversion was not a reopenable drawing; trying Open(DXF) -> SaveAs(CDW)")
               if os.path.exists(dst):
                   os.remove(dst)
+              print("FALLBACK_OPEN_DXF", flush=True)
               imported = docs.Open(src, True, False)
               if imported is None:
                   imported = app.GetActiveDocument()
               if imported is None:
                   raise RuntimeError("DXF import returned no document")
               dtype = imported.GetDocumentType()
-              print("imported document type:", dtype, "name:", imported.GetName(), "path:", imported.GetFullPath())
+              print("IMPORTED_TYPE:", dtype, "EXPECTED_DRAWING:", c.ksDocumentDrawing, flush=True)
+              print("IMPORTED_NAME:", imported.GetName(), "PATH:", imported.GetFullPath(), flush=True)
               if dtype != c.ksDocumentDrawing:
-                  raise RuntimeError(f"DXF was imported as document type {dtype}, not drawing type {c.ksDocumentDrawing}")
+                  raise RuntimeError(f"DXF imported as type {dtype}, not drawing type {c.ksDocumentDrawing}")
               ok = imported.SaveAs(dst)
-              print("SaveAs(CDW) ->", ok)
+              print("SAVEAS_RESULT:", ok, flush=True)
               if not os.path.exists(dst) or os.path.getsize(dst) <= 1024:
                   raise RuntimeError("SaveAs did not create CDW")
               try:
@@ -165,27 +258,22 @@ jobs:
               raise RuntimeError("KOMPAS could not reopen generated CDW")
 
           dtype = check.GetDocumentType()
-          name = check.GetName()
-          full = check.GetFullPath()
-          author = check.GetAuthor()
-          print("validated type:", dtype)
-          print("validated name:", name)
-          print("validated path:", full)
-          print("validated author:", author)
-          print("drawing constant:", c.ksDocumentDrawing)
-
+          print("VALIDATED_TYPE:", dtype, flush=True)
+          print("VALIDATED_NAME:", check.GetName(), flush=True)
+          print("VALIDATED_PATH:", check.GetFullPath(), flush=True)
+          print("VALIDATED_AUTHOR:", check.GetAuthor(), flush=True)
+          print("DRAWING_CONSTANT:", c.ksDocumentDrawing, flush=True)
           if dtype != c.ksDocumentDrawing:
-              raise RuntimeError(f"Generated file is not a KOMPAS drawing: type={dtype}")
+              raise RuntimeError(f"Generated file is not KOMPAS drawing, type={dtype}")
 
           try:
               sheets = check.GetLayoutSheets()
-              print("layout sheets:", sheets.GetCount())
+              print("LAYOUT_SHEETS:", sheets.GetCount(), flush=True)
               if sheets.GetCount():
-                  sheet = sheets.GetItem(0)
-                  fmt = sheet.GetFormat()
-                  print("layout style:", sheet.GetLayoutStyleNumber())
-                  print("layout library:", sheet.GetLayoutLibraryFileName())
-                  print("sheet type:", sheet.GetSheetType())
+                  sh = sheets.GetItem(0)
+                  print("LAYOUT_STYLE:", sh.GetLayoutStyleNumber(), flush=True)
+                  print("LAYOUT_LIBRARY:", sh.GetLayoutLibraryFileName(), flush=True)
+                  print("SHEET_TYPE:", sh.GetSheetType(), flush=True)
           except Exception:
               traceback.print_exc()
 
@@ -194,15 +282,19 @@ jobs:
           except Exception:
               pass
 
-          if not os.path.exists(dst) or os.path.getsize(dst) <= 1024:
-              raise RuntimeError("Final CDW missing/too small")
-
-          print("NATIVE_CDW_OK", os.path.getsize(dst))
+          size = os.path.getsize(dst)
+          if size <= 1024:
+              raise RuntimeError("Final CDW is too small")
+          print("NATIVE_CDW_OK", size, flush=True)
           PY
 
-          sudo -E env DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb HOME=/root \
+          DISPLAY="$(cat work/kompas_display)"
+          BACKEND="$(cat work/kompas_backend)"
+          echo "Using display $DISPLAY backend $BACKEND"
+          env DISPLAY="$DISPLAY" QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
+            XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg" \
             PYTHONPATH=/opt/ascon/kompas3d-v25/Bin PYTHONIOENCODING=utf-8 \
-            timeout 330 python3 "$GITHUB_WORKSPACE/work/make_cdw.py" | tee logs/api-convert.log
+            timeout 330 python3 work/make_cdw.py | tee logs/api-convert.log
 
           test -s out/950920_Схема_исправлено.cdw
           grep -q "NATIVE_CDW_OK" logs/api-convert.log
@@ -220,10 +312,10 @@ jobs:
           print('zip_container', zipfile.is_zipfile(p))
           if zipfile.is_zipfile(p):
               with zipfile.ZipFile(p) as z:
-                  print('members', z.namelist()[:40])
+                  print('members', z.namelist()[:50])
                   print('testzip', z.testzip())
                   if 'FileInfo' in z.namelist():
-                      print('FileInfo', z.read('FileInfo')[:500])
+                      print('FileInfo', z.read('FileInfo')[:1000])
           PY
 
       - name: Upload native CDW and diagnostics
@@ -234,4 +326,6 @@ jobs:
           path: |
             out/
             logs/
+            work/kompas_display
+            work/kompas_backend
           if-no-files-found: warn
