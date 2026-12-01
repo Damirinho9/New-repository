@@ -17,14 +17,12 @@ jobs:
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y ca-certificates curl gnupg \
-            libxcb-res0 libxcb-xkb1 libxcb-xinput0 \
-            xvfb openbox x11-apps x11-xserver-utils dbus-x11 \
-            xserver-xorg-video-dummy xserver-xephyr tigervnc-standalone-server xdotool
+          sudo apt-get -o Acquire::Retries=8 install -y ca-certificates curl gnupg
           echo "deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main" | sudo tee /etc/apt/sources.list.d/ascon-stable.list
           echo "deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main" | sudo tee /etc/apt/sources.list.d/ascon-personal.list
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ascon-kompas-study-v25
+          sudo apt-get -o Acquire::Retries=8 update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=8 install -y ascon-kompas-study-v25
+          sudo apt-get -o Acquire::Retries=8 install -y xserver-xorg-video-dummy openbox x11-apps dbus-x11
           test -x /opt/ascon/kompas3d-v25/Bin/kStudy
           test -f /opt/ascon/kompas3d-v25/Bin/ksapi.py
           test -f /opt/ascon/kompas3d-v25/Libs/ImpExp/libdwgdxfImp.rtw
@@ -45,8 +43,8 @@ jobs:
           grep -a -m1 "Пз-423.01.19.00.00 Э3" work/950920_input.dxf
           grep -a -m1 "ТДН-16000/110" work/950920_input.dxf
 
-      - name: Start KOMPAS Study on a real X server
-        timeout-minutes: 8
+      - name: Start KOMPAS Study on Xorg dummy monitor
+        timeout-minutes: 5
         run: |
           set -euxo pipefail
           mkdir -p "$RUNNER_TEMP/xdg"
@@ -54,62 +52,6 @@ jobs:
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
           unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy || true
 
-          wait_x() {
-            local d="$1"
-            for i in $(seq 1 50); do
-              if DISPLAY="$d" xdpyinfo >/dev/null 2>&1; then return 0; fi
-              sleep 0.2
-            done
-            return 1
-          }
-
-          kill_kompas() {
-            pkill -9 -x kStudy >/dev/null 2>&1 || true
-            sleep 1
-          }
-
-          try_kompas() {
-            local d="$1"
-            local tag="$2"
-            kill_kompas
-            rm -f "logs/${tag}.exit"
-            DISPLAY="$d" openbox >"logs/${tag}-openbox.log" 2>&1 &
-            sleep 1
-            (
-              set +e
-              export DISPLAY="$d" QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
-              unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
-              cd /opt/ascon/kompas3d-v25/Bin
-              dbus-run-session -- ./kStudy
-              echo $? > "$GITHUB_WORKSPACE/logs/${tag}.exit"
-            ) >"logs/${tag}-kstudy.log" 2>&1 &
-            echo $! >"logs/${tag}-launcher.pid"
-
-            # Give dbus-run-session and Qt time to actually spawn kStudy.
-            sleep 5
-            for i in $(seq 1 30); do
-              if ss -ltnp 2>/dev/null | grep -q 'kStudy'; then
-                echo "$d" > work/kompas_display
-                echo "$tag" > work/kompas_backend
-                echo "KOMPAS API opened on backend=$tag display=$d"
-                pgrep -a kStudy || true
-                ss -ltnp | grep kStudy || true
-                return 0
-              fi
-              if [ -f "logs/${tag}.exit" ]; then
-                echo "kStudy exited on $tag with rc=$(cat "logs/${tag}.exit")"
-                tail -120 "logs/${tag}-kstudy.log" || true
-                return 1
-              fi
-              sleep 2
-            done
-            echo "No API socket on $tag"
-            pgrep -a kStudy || true
-            tail -120 "logs/${tag}-kstudy.log" || true
-            return 1
-          }
-
-          # 1) Xorg with dummy video driver: a full Xorg server with a virtual monitor.
           cat > work/xorg-dummy.conf <<'EOF'
           Section "ServerFlags"
             Option "AutoAddDevices" "false"
@@ -139,45 +81,67 @@ jobs:
           EndSection
           EOF
 
-          sudo Xorg :97 -config "$GITHUB_WORKSPACE/work/xorg-dummy.conf" -noreset -nolisten tcp -ac \
-            -logfile "$GITHUB_WORKSPACE/logs/xorg-dummy.log" -novtswitch -sharevts \
-            > logs/xorg-dummy-stdout.log 2>&1 &
+          sudo Xorg :97 -config "$GITHUB_WORKSPACE/work/xorg-dummy.conf" \
+            -noreset -nolisten tcp -ac -logfile "$GITHUB_WORKSPACE/logs/xorg-dummy.log" \
+            -novtswitch -sharevts > logs/xorg-dummy-stdout.log 2>&1 &
           echo $! > logs/xorg-dummy.pid
-          if wait_x :97 && try_kompas :97 xorg-dummy; then
-            exit 0
-          fi
-          kill_kompas
 
-          # 2) TigerVNC's X server. It behaves as a full X11 server, not Xvfb.
-          XVNC="$(command -v Xtigervnc || command -v Xvnc || true)"
-          if [ -n "$XVNC" ]; then
-            "$XVNC" :96 -geometry 1920x1080 -depth 24 -SecurityTypes None -localhost no \
-              > logs/xvnc.log 2>&1 &
-            echo $! > logs/xvnc.pid
-            if wait_x :96 && try_kompas :96 xvnc; then
-              exit 0
+          ready_x=0
+          for i in $(seq 1 60); do
+            if DISPLAY=:97 xdpyinfo >/dev/null 2>&1; then ready_x=1; break; fi
+            sleep 0.5
+          done
+          if [ "$ready_x" != "1" ]; then
+            echo "Xorg dummy did not start" >&2
+            tail -200 logs/xorg-dummy.log || true
+            exit 20
+          fi
+
+          DISPLAY=:97 openbox > logs/openbox.log 2>&1 &
+          echo $! > logs/openbox.pid
+
+          (
+            set +e
+            export DISPLAY=:97 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+            unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+            cd /opt/ascon/kompas3d-v25/Bin
+            dbus-run-session -- ./kStudy
+            echo $? > "$GITHUB_WORKSPACE/logs/kstudy.exit"
+          ) > logs/kstudy.log 2>&1 &
+          echo $! > logs/kstudy-launch.pid
+
+          # Do not declare failure before dbus/Qt have had time to spawn the real process.
+          sleep 8
+          ready=0
+          for i in $(seq 1 75); do
+            if ss -ltnp 2>/dev/null | grep -q 'kStudy'; then
+              ready=1
+              break
             fi
-            kill_kompas
-          fi
-
-          # 3) Xephyr nested inside Xvfb, matching the proven KOMPAS nested launcher topology.
-          Xvfb :99 -screen 0 2048x1200x24 -ac +extension GLX +extension RANDR +render -noreset \
-            > logs/xvfb-host.log 2>&1 &
-          echo $! > logs/xvfb-host.pid
-          if wait_x :99; then
-            DISPLAY=:99 Xephyr :5 -ac -resizeable -screen 1920x1080 -no-host-grab \
-              > logs/xephyr.log 2>&1 &
-            echo $! > logs/xephyr.pid
-            if wait_x :5 && try_kompas :5 xephyr; then
-              exit 0
+            if [ -f logs/kstudy.exit ]; then
+              echo "kStudy exited with rc=$(cat logs/kstudy.exit)" >&2
+              break
             fi
+            sleep 2
+          done
+
+          echo "---- kStudy process ----"
+          pgrep -a kStudy || true
+          echo "---- sockets ----"
+          ss -ltnp | grep -E 'kStudy|LISTEN' | tail -50 || true
+          echo "---- kStudy log ----"
+          tail -200 logs/kstudy.log || true
+          echo "---- Xorg log ----"
+          tail -120 logs/xorg-dummy.log || true
+
+          if [ "$ready" != "1" ]; then
+            echo "KOMPAS API port did not open on Xorg dummy" >&2
+            exit 21
           fi
 
-          echo "All X backends failed to expose the KOMPAS API" >&2
-          echo "---- Xorg ----"; tail -120 logs/xorg-dummy.log || true
-          echo "---- Xvnc ----"; tail -120 logs/xvnc.log || true
-          echo "---- Xephyr ----"; tail -120 logs/xephyr.log || true
-          exit 21
+          echo ":97" > work/kompas_display
+          echo "xorg-dummy" > work/kompas_backend
+          echo "KOMPAS API is ready on DISPLAY=:97"
 
       - name: Convert DXF and validate native CDW with KOMPAS API7
         timeout-minutes: 6
