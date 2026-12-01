@@ -22,7 +22,7 @@ jobs:
           echo "deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main" | sudo tee /etc/apt/sources.list.d/ascon-personal.list
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ascon-kompas-study-v25
-          sudo apt-get install -y xserver-xorg-video-dummy openbox dbus-x11
+          sudo apt-get install -y libxcb-res0 libxcb-xkb1 libxcb-xinput0 xserver-xorg-video-dummy openbox dbus-x11
           test -x /opt/ascon/kompas3d-v25/Bin/kStudy
           test -f /opt/ascon/kompas3d-v25/Bin/ksapi.py
           test -f /opt/ascon/kompas3d-v25/Libs/ImpExp/libdwgdxfImp.rtw
