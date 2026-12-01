@@ -1,0 +1,25 @@
+name: 7352466 final Unislide presentation
+on:
+  push:
+    branches: [automation-7352466-native-online]
+    paths:
+      - 'automation-7352466/unislide_final.js'
+      - '.github/workflows/7352466-unislide-final.yml'
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          npm init -y
+          npm install playwright-core@latest
+      - run: node automation-7352466/unislide_final.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unislide-final-7352466
+          path: automation-7352466/unislide-final
