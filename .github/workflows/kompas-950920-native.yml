@@ -13,26 +13,24 @@ jobs:
       - name: Checkout temporary branch
         uses: actions/checkout@v4
 
-      - name: Install KOMPAS Study v25
+      - name: Install KOMPAS Invisible core and SDK
         run: |
           set -euxo pipefail
-          sudo apt-get update
-          sudo apt-get install -y ca-certificates curl gnupg
-          echo "deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main" | sudo tee /etc/apt/sources.list.d/ascon-stable.list
-          echo "deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main" | sudo tee /etc/apt/sources.list.d/ascon-personal.list
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends ascon-kompas-study-v25
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libxcb-res0 libxcb-xkb1 libxcb-xinput0 xserver-xorg-video-dummy
-          test -x /opt/ascon/kompas3d-v25/Bin/kStudy
-          test -f /opt/ascon/kompas3d-v25/Bin/ksapi.py
-          test -f /opt/ascon/kompas3d-v25/Libs/ImpExp/libdwgdxfImp.rtw
-          sudo chmod -R a+rwX /etc/ascon/KOMPAS-3D/25 || true
-          ldd /opt/ascon/kompas3d-v25/Bin/kStudy | tee /tmp/ldd.txt
-          ! grep -q 'not found' /tmp/ldd.txt
-          command -v Xorg
-          command -v dbus-run-session
-          command -v xwininfo || true
-          command -v xwd || true
+          sudo apt-get -o Acquire::Retries=10 update
+          sudo apt-get -o Acquire::Retries=10 install -y --no-install-recommends wget ca-certificates gnupg xvfb openbox net-tools iproute2 libxcb-res0 libxcb-dri2-0 libxcb-xkb1
+          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
+          sudo bash /tmp/ascon.sh || true
+          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
+          sudo apt-get -o Acquire::Retries=10 update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=10 install -y --no-install-recommends ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+          dpkg -l 'ascon-kompas*' | tee installed.txt
+          BIN=/opt/ascon/kompas3d-v25/Bin
+          test -x "$BIN/ksinvisible"
+          test -f "$BIN/ksapi.py"
+          test -f "$BIN/constants.py"
+          find /opt/ascon/kompas3d-v25 -type f \( -iname '*dwgdxf*.rtw' -o -iname '*pdf2d*.so' \) -print | tee converters.txt
+          ldd "$BIN/ksinvisible" | tee ksinvisible-ldd.txt
+          ! grep -q 'not found' ksinvisible-ldd.txt
 
       - name: Decode corrected DXF
         run: |
@@ -44,105 +42,46 @@ jobs:
           grep -a -m1 "Пз-423.01.19.00.00 Э3" work/950920_input.dxf
           grep -a -m1 "ТДН-16000/110" work/950920_input.dxf
 
-      - name: Start KOMPAS Study and wait for API
-        timeout-minutes: 10
+      - name: Start KOMPAS Invisible and wait for API
+        timeout-minutes: 3
         run: |
           set -euxo pipefail
-          mkdir -p "$RUNNER_TEMP/xdg"
-          chmod 700 "$RUNNER_TEMP/xdg"
-          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          BIN=/opt/ascon/kompas3d-v25/Bin
+          ln -sf "$BIN/ksinvisible" /tmp/kKompas
+          export PYTHONPATH="$BIN"
           unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy || true
-
-          cat > work/xorg-dummy.conf <<'EOF'
-          Section "ServerFlags"
-            Option "AutoAddDevices" "false"
-            Option "DontVTSwitch" "true"
-            Option "AllowMouseOpenFail" "true"
-          EndSection
-          Section "Device"
-            Identifier "DummyDevice"
-            Driver "dummy"
-            VideoRam 256000
-          EndSection
-          Section "Monitor"
-            Identifier "DummyMonitor"
-            HorizSync 28.0-80.0
-            VertRefresh 48.0-75.0
-            Modeline "1920x1080" 148.50 1920 2008 2052 2200 1080 1084 1089 1125
-          EndSection
-          Section "Screen"
-            Identifier "DummyScreen"
-            Device "DummyDevice"
-            Monitor "DummyMonitor"
-            DefaultDepth 24
-            SubSection "Display"
-              Depth 24
-              Modes "1920x1080"
-            EndSubSection
-          EndSection
-          EOF
-
-          sudo Xorg :97 -config "$GITHUB_WORKSPACE/work/xorg-dummy.conf" \
-            -noreset -nolisten tcp -ac -logfile "$GITHUB_WORKSPACE/logs/xorg-dummy.log" \
-            -novtswitch -sharevts > logs/xorg-dummy-stdout.log 2>&1 &
-          echo $! > logs/xorg-dummy.pid
-
-          for i in $(seq 1 60); do
-            if DISPLAY=:97 xdpyinfo >/dev/null 2>&1; then break; fi
-            sleep 0.5
+          xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac" /tmp/kKompas -automation > logs/kompas-live.out 2> logs/kompas-live.err &
+          echo $! > logs/wrapper.pid
+          KP=""
+          for i in $(seq 1 50); do
+            sleep 1
+            KP=$(pgrep -x kKompas | head -1 || true)
+            [ -n "$KP" ] && break
           done
-          DISPLAY=:97 xdpyinfo >/dev/null
-
-          (
-            set +e
-            export DISPLAY=:97 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
-            unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
-            cd /opt/ascon/kompas3d-v25/Bin
-            dbus-run-session -- ./kStudy
-            echo $? > "$GITHUB_WORKSPACE/logs/kstudy.exit"
-          ) > logs/kstudy.log 2>&1 &
-          echo $! > logs/kstudy-launch.pid
-
-          # First launch can spend minutes creating QtResources.bin.
+          echo "$KP" > logs/kompas.pid
+          test -n "$KP"
+          ps -o pid,comm,args -p "$KP" | tee logs/process.txt
           ready=0
-          for i in $(seq 1 240); do
-            if ss -ltnp 2>/dev/null | grep -q 'kStudy'; then
-              ready=1
-              break
-            fi
-            if [ -f logs/kstudy.exit ]; then
-              echo "kStudy exited with rc=$(cat logs/kstudy.exit)" >&2
-              break
-            fi
-            if [ "$i" = "10" ] || [ "$i" = "30" ] || [ "$i" = "60" ] || [ "$i" = "120" ] || [ "$i" = "180" ]; then
-              echo "=== startup checkpoint $i ==="
-              pgrep -a kStudy || true
-              tail -20 logs/kstudy.log || true
-              if command -v xwininfo >/dev/null; then
-                DISPLAY=:97 xwininfo -root -tree > "logs/windows-$i.txt" 2>&1 || true
-                cat "logs/windows-$i.txt" || true
-              fi
-              if command -v xwd >/dev/null; then
-                DISPLAY=:97 xwd -root -silent -out "logs/screen-$i.xwd" 2>/dev/null || true
-              fi
-            fi
-            sleep 2
+          for i in $(seq 1 60); do
+            ss -ltnp > logs/sockets.txt || true
+            if grep -q "kKompas" logs/sockets.txt; then ready=1; break; fi
+            sleep 1
           done
-
-          echo "---- final process ----"
-          pgrep -a kStudy || true
-          echo "---- final sockets ----"
-          ss -ltnp | grep -E 'kStudy|LISTEN' | tail -50 || true
-          echo "---- final KOMPAS log ----"
-          tail -250 logs/kstudy.log || true
-
-          if [ "$ready" != "1" ]; then
-            echo "KOMPAS API port did not open after 8 minutes" >&2
-            exit 21
-          fi
-          echo ":97" > work/kompas_display
-          echo "xorg-dummy" > work/kompas_backend
-          echo "KOMPAS API READY"
+          cat logs/sockets.txt
+          cat logs/kompas-live.err || true
+          test "$ready" = "1"
+          python3 - <<'PY' | tee logs/api-smoke.txt
+          import sys
+          sys.path.insert(0, "/opt/ascon/kompas3d-v25/Bin")
+          import ksapi
+          app=ksapi.GetKompas()
+          print("APP=",app)
+          if app is None: raise SystemExit("GetKompas returned None")
+          print("APP_NAME=",app.GetApplicationName(True))
+          print("BUILD=",app.GetBuildNumber())
+          PY
+          echo "invisible" > work/kompas_backend
+          echo "headless" > work/kompas_display
 
       - name: Convert DXF to native CDW and validate with KOMPAS API7
         timeout-minutes: 5
