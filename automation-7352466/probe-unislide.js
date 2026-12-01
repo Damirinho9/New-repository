@@ -61,7 +61,12 @@ async function main(){
       const res=await context.request.get(scripts[i]);
       const body=await res.text();
       fs.writeFileSync('automation-7352466/unislide-probe/bundle-'+i+'.js',body);
-      const found=[]; for (const token of body.split(/[\\s\"'<>]+/)) { if (/^(https?:|\\/api\\/|api\\.|graphql)/i.test(token)) found.push(token.slice(0,500)); }
+      const found=[];
+      for (const token of body.split(' ')) {
+        const t=token.split('\\n').join('').split('\\r').join('').split('\\t').join('').replaceAll('"','').replaceAll("'",'').replaceAll('<','').replaceAll('>','').replaceAll('(','').replaceAll(')','').replaceAll(',','').replaceAll(';','');
+        const low=t.toLowerCase();
+        if(low.startsWith('http://')||low.startsWith('https://')||low.startsWith('/api/')||low.startsWith('api.')||low.startsWith('graphql')) found.push(t.slice(0,500));
+      }
       endpoints.push(...found);
     }catch(e){}
   }
