@@ -1,102 +1,107 @@
 const fs=require('fs');
 
-const title='Внутренняя политика Алексея Михайловича - хронология';
-const task='Расположите события внутренней политики царя Алексея Михайловича в правильной последовательности.';
-const cards=[
-'1645 - начало царствования Алексея Михайловича',
-'Рост налоговой нагрузки и недовольства населения',
-'1648 - Соляной бунт',
-'1649 - принятие Соборного уложения',
-'1650 - восстания в Новгороде и Пскове'
+const quiz=[
+ {q:'В каком году произошёл Соляной бунт?',a:['1648','1649','1650','1662']},
+ {q:'В каком году было принято Соборное уложение?',a:['1649','1645','1650','1670']},
+ {q:'Кто был боярином и воспитателем Алексея Михайловича, чья политика вызывала недовольство?',a:['Борис Морозов','Степан Разин','Аввакум','Фёдор Ртищев']},
+ {q:'Какое последствие Соборного уложения особенно затронуло крестьян?',a:['Бессрочный сыск беглых крестьян','Отмена налогов','Право свободного перехода','Освобождение от повинностей']},
+ {q:'Кто такие посадские люди?',a:['Городское население, связанное государственными повинностями','Дворцовая знать','Только духовенство','Иностранные купцы']},
+ {q:'Какая тенденция усиливалась во внутренней политике Алексея Михайловича?',a:['Укрепление самодержавной власти','Отказ от центральной власти','Ликвидация приказов','Передача власти городам']},
+ {q:'В каком городе в 1650 году произошло крупное восстание?',a:['Новгород','Тула','Смоленск','Казань']},
+ {q:'Какой ещё город вместе с Новгородом был охвачен восстанием в 1650 году?',a:['Псков','Ярославль','Владимир','Рязань']}
 ];
 
-async function fillEditor(frame){
-  await frame.waitForFunction(()=>window.AppCreator && typeof AppCreator.mediaTypeSelected==='function',{timeout:30000});
-  await frame.locator('#LearningApp_title').fill(title);
-  await frame.locator('#LearningApp_task').fill(task);
-  await frame.evaluate((target)=>{
-    function visibleRows(){
-      return [...document.querySelectorAll('[id^="param_cards_"]')].filter(e=>getComputedStyle(e).display!=='none'&&!e.classList.contains('hiddenTableRow')).length;
-    }
-    while(visibleRows()<target) AppCreator.addNewListElement('cards');
-  },cards.length);
-  for(let i=1;i<=cards.length;i++){
-    await frame.evaluate(id=>AppCreator.mediaTypeSelected(id,'text'),'c_'+i);
-    await frame.waitForFunction(id=>{
-      const c=document.getElementById(id+'_mediacontent');
-      return c && [...c.querySelectorAll('input,textarea')].some(e=>e.type!=='hidden');
-    },'c_'+i);
-    const loc=frame.locator('#c_'+i+'_mediacontent input:not([type="hidden"]), #c_'+i+'_mediacontent textarea').first();
-    await loc.fill(cards[i-1]);
-    await loc.evaluate(el=>{
-      el.dispatchEvent(new Event('input',{bubbles:true}));
-      el.dispatchEvent(new Event('change',{bubbles:true}));
-      el.blur();
-    });
-  }
-  if(await frame.locator('#feedback').count()) await frame.locator('#feedback').fill('Верно! События расположены в правильной последовательности.');
+async function setMediaText(frame, baseId, text){
+  await frame.evaluate(id=>AppCreator.mediaTypeSelected(id,'text'),baseId);
+  await frame.waitForFunction(id=>{
+    const c=document.getElementById(id+'_mediacontent');
+    return c && [...c.querySelectorAll('input,textarea')].some(e=>e.type!=='hidden');
+  },baseId,{timeout:10000});
+  const loc=frame.locator('#'+baseId+'_mediacontent input:not([type="hidden"]), #'+baseId+'_mediacontent textarea').first();
+  await loc.fill(text);
+  await loc.evaluate(el=>{el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));el.blur();});
 }
 
 async function main(){
- fs.mkdirSync('automation-7352466/output-api',{recursive:true});
+ fs.mkdirSync('automation-7352466/output-quiz',{recursive:true});
  const exe=['/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium'].find(fs.existsSync);
  const {chromium}=require('playwright-core');
  const browser=await chromium.launch({headless:true,executablePath:exe,args:['--no-sandbox','--disable-dev-shm-usage']});
- const page=await browser.newPage({locale:'ru-RU',viewport:{width:1440,height:1400}});
+ const page=await browser.newPage({locale:'ru-RU',viewport:{width:1440,height:1500}});
  const messages=[];
  await page.exposeFunction('recordLAMessage',msg=>{messages.push(String(msg));console.log('POSTMESSAGE',String(msg));});
  await page.addInitScript(()=>window.addEventListener('message',e=>window.recordLAMessage(e.data).catch(()=>{})));
  page.on('console',m=>console.log('CONSOLE',m.type(),m.text()));
- page.on('request',r=>{if(/learningapps\.org/i.test(r.url()) && /api|create|save|app/i.test(r.url())) console.log('REQ',r.method(),r.url(),(r.postData()||'').slice(0,1200));});
- page.on('response',async r=>{
-   if(/learningapps\.org/i.test(r.url()) && /api|create|save|app/i.test(r.url())){
-     let body=''; try{body=(await r.text()).slice(0,2000)}catch(e){}
-     console.log('RESP',r.status(),r.url(),body.replace(/\s+/g,' ').slice(0,2000));
-   }
+ await page.goto('https://learningapps.org/api?createapp&template=77&lang=RU',{waitUntil:'networkidle',timeout:60000});
+ await page.waitForFunction(()=>window.AppCreator && AppCreator.parametersXML);
+ const schema=await page.evaluate(()=>AppCreator.parametersXML);
+ console.log('SCHEMA',JSON.stringify(schema));
+ fs.writeFileSync('automation-7352466/output-quiz/schema.json',JSON.stringify(schema,null,2));
+ await page.locator('#LearningApp_title').fill('Внутренняя политика Алексея Михайловича - викторина');
+ await page.locator('#LearningApp_task').fill('Выберите правильный ответ на каждый вопрос.');
+
+ const outer=await page.evaluate(()=>{
+   const ps=AppCreator.parametersXML.parameters||AppCreator.parametersXML.parameter||[];
+   const arr=Array.isArray(ps)?ps:[ps];
+   const p=arr.find(x=>x && x.t==='list');
+   return p?p.name:'';
  });
- await page.goto('https://learningapps.org/api?createapp&template=70&lang=RU',{waitUntil:'networkidle',timeout:60000});
- console.log('TOP_URL',page.url());
- console.log('FRAMES',page.frames().map(f=>f.url()));
- await page.screenshot({path:'automation-7352466/output-api/open.png',fullPage:true});
- const frame=page.frames().find(f=>f.url().includes('/create')) || page.mainFrame();
- console.log('EDITOR_FRAME',frame.url());
- await fillEditor(frame);
- await page.screenshot({path:'automation-7352466/output-api/filled.png',fullPage:true});
- await frame.evaluate(()=>AppCreator.submitForm());
- await page.waitForTimeout(5000);
- console.log('AFTER_PREVIEW',page.url(),frame.url());
- await page.screenshot({path:'automation-7352466/output-api/preview.png',fullPage:true});
- // Use official API editor save function.
- await frame.evaluate(()=>AppCreator.saveApp());
- for(let n=0;n<12;n++){
-   if(messages.some(x=>x.startsWith('LEARNINGAPP|SAVED|'))) break;
+ console.log('OUTER_LIST',outer);
+ if(!outer) throw new Error('No outer list');
+ await page.evaluate(({name,target})=>{
+   function vis(name){return [...document.querySelectorAll('[id^="param_'+name+'_"]')].filter(e=>getComputedStyle(e).display!=='none'&&!e.classList.contains('hiddenTableRow')).length;}
+   let guard=0; while(vis(name)<target && guard++<20) AppCreator.addNewListElement(name);
+ },{name:outer,target:quiz.length});
+ await page.waitForTimeout(500);
+ const rows=page.locator('[id^="param_'+outer+'_"]:visible');
+ console.log('ROW_COUNT',await rows.count());
+
+ for(let i=0;i<quiz.length;i++){
+   const row=rows.nth(i);
+   const rowId=await row.getAttribute('id');
+   console.log('ROW',i+1,rowId);
+   // Try to expand nested answer lists to 4 via add buttons scoped to this row.
+   const addButtons=row.locator('button,a,input[type="button"]').filter({hasText:/добавить|weiteres|add/i});
+   for(let k=0;k<5;k++){
+     const cnt=await addButtons.count();
+     if(!cnt) break;
+     try{await addButtons.last().click(); await page.waitForTimeout(100);}catch(e){break;}
+   }
+   const mediaBases=await row.locator('[id$="_mediacontent"]').evaluateAll(es=>es.map(e=>e.id.replace(/_mediacontent$/,'')));
+   console.log('MEDIA_BASES',i+1,JSON.stringify(mediaBases));
+   if(mediaBases.length<2) throw new Error('Too few media fields in row '+(i+1));
+   await setMediaText(page,mediaBases[0],quiz[i].q);
+   for(let j=1;j<mediaBases.length;j++){
+     const val=quiz[i].a[(j-1)%quiz[i].a.length];
+     await setMediaText(page,mediaBases[j],val);
+   }
+   // Mark first available answer correctness control; prefer radio, then checkbox.
+   const radios=row.locator('input[type="radio"]:visible');
+   if(await radios.count()) await radios.first().check().catch(()=>{});
+   else {
+     const checks=row.locator('input[type="checkbox"]:visible');
+     if(await checks.count()) await checks.first().check().catch(()=>{});
+   }
+ }
+ await page.screenshot({path:'automation-7352466/output-quiz/filled.png',fullPage:true});
+ await page.evaluate(()=>AppCreator.submitForm());
+ for(let n=0;n<15;n++){
+   if(messages.some(x=>x.startsWith('LEARNINGAPP|PREVIEW|'))) break;
    await page.waitForTimeout(1000);
  }
- console.log('MESSAGES',JSON.stringify(messages));
- console.log('AFTER_SAVE',page.url(),frame.url());
- await page.screenshot({path:'automation-7352466/output-api/after-save.png',fullPage:true});
- let guid='';
- for(const m of messages){
-   const z=m.match(/^LEARNINGAPP\|SAVED\|(.+)$/);
-   if(z){guid=z[1].trim();break;}
- }
- if(!guid){
-   const urls=[page.url(),...page.frames().map(f=>f.url())];
-   for(const u of urls){
-     const z=u.match(/[?&](?:v|edit)=([a-zA-Z0-9_-]+)/);
-     if(z){guid=z[1];break;}
-   }
- }
+ const pm=messages.find(x=>x.startsWith('LEARNINGAPP|PREVIEW|'))||'';
+ const guid=pm.split('|')[2]||'';
  let verify={};
  if(guid){
    const publicUrl='https://learningapps.org/display?v='+guid;
    const res=await page.request.get(publicUrl);
    const body=await res.text();
-   verify={publicUrl,status:res.status(),hasTitle:body.includes(title),len:body.length};
-   fs.writeFileSync('automation-7352466/output-api/public.html',body);
+   verify={publicUrl,status:res.status(),hasTitle:body.includes('Внутренняя политика Алексея Михайловича - викторина'),len:body.length};
+   fs.writeFileSync('automation-7352466/output-quiz/public.html',body);
  }
- const result={guid,messages,verify,topUrl:page.url(),frameUrl:frame.url()};
- fs.writeFileSync('automation-7352466/output-api/result.json',JSON.stringify(result,null,2));
+ await page.screenshot({path:'automation-7352466/output-quiz/preview.png',fullPage:true});
+ const result={guid,messages,verify};
+ fs.writeFileSync('automation-7352466/output-quiz/result.json',JSON.stringify(result,null,2));
  console.log('RESULT_JSON',JSON.stringify(result));
  await browser.close();
 }
