@@ -6,27 +6,232 @@ on:
   workflow_dispatch:
 
 jobs:
-  install-kompas:
+  build-native-cdw:
     runs-on: ubuntu-24.04
+    timeout-minutes: 35
     steps:
-      - name: Add ASCON repositories
+      - name: Checkout temporary branch
+        uses: actions/checkout@v4
+
+      - name: Install KOMPAS Study v25
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y ca-certificates curl gnupg libxcb-res0 libxcb-xkb1 libxcb-xinput0 xvfb
+          sudo apt-get install -y ca-certificates curl gnupg libxcb-res0 libxcb-xkb1 libxcb-xinput0 xvfb openbox x11-apps dbus-x11
           echo "deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main" | sudo tee /etc/apt/sources.list.d/ascon-stable.list
           echo "deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main" | sudo tee /etc/apt/sources.list.d/ascon-personal.list
           sudo apt-get update
-          apt-cache policy ascon-kompas-graphic-v25 ascon-kompas-study-v25
-      - name: Install minimal KOMPAS Study v25
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ascon-kompas-study-v25
+          test -x /opt/ascon/kompas3d-v25/Bin/kStudy
+          test -f /opt/ascon/kompas3d-v25/Bin/ksapi.py
+          test -f /opt/ascon/kompas3d-v25/Libs/ImpExp/libdwgdxfImp.rtw
+
+      - name: Decode corrected DXF
         run: |
           set -euxo pipefail
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ascon-kompas-study-v25
-          echo "---- installed ASCON packages ----"
-          dpkg -l 'ascon*' | sed -n '1,240p'
-          echo "---- KOMPAS files ----"
-          find /opt/ascon -maxdepth 5 -type f \( -name 'kStudy' -o -name 'ksinvisible' -o -name 'ksapi.py' -o -name 'constants.py' -o -name 'dwgdxfImp.rtw' -o -name '*.rtw' \) -print | sed -n '1,300p'
-          echo "---- commands ----"
-          command -v kompas-study-v25 || true
-          command -v kompas-v25 || true
-          df -h /
+          mkdir -p work out logs
+          base64 -d kompas950920/input.dxf.gz.b64 | gzip -dc > work/950920_input.dxf
+          test -s work/950920_input.dxf
+          file work/950920_input.dxf
+          wc -c work/950920_input.dxf
+          grep -a -m1 "Пз-423" work/950920_input.dxf || true
+          grep -a -m1 "ТДН-16000" work/950920_input.dxf || true
+
+      - name: Start real KOMPAS Study under X11
+        run: |
+          set -euxo pipefail
+          export DISPLAY=:99
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export QT_QPA_PLATFORM=xcb
+          unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy || true
+
+          Xvfb :99 -screen 0 1920x1080x24 -ac +extension GLX +extension RANDR +render -noreset > logs/xvfb.log 2>&1 &
+          echo $! > logs/xvfb.pid
+          sleep 2
+          DISPLAY=:99 openbox > logs/openbox.log 2>&1 &
+          echo $! > logs/openbox.pid
+
+          sudo -E env DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb HOME=/root \
+            bash -lc 'unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy; cd /opt/ascon/kompas3d-v25/Bin; exec dbus-run-session -- ./kStudy' \
+            > logs/kstudy.log 2>&1 &
+          echo $! > logs/kstudy-launch.pid
+
+          ready=0
+          for i in $(seq 1 90); do
+            if sudo ss -ltnp 2>/dev/null | grep -q 'kStudy'; then
+              ready=1
+              break
+            fi
+            if ! pgrep -x kStudy >/dev/null 2>&1; then
+              echo "kStudy process is not running"
+              break
+            fi
+            sleep 2
+          done
+
+          echo "---- process ----"
+          pgrep -a kStudy || true
+          echo "---- sockets ----"
+          sudo ss -ltnp | grep -E 'kStudy|LISTEN' | tail -40 || true
+          echo "---- KOMPAS log tail ----"
+          tail -120 logs/kstudy.log || true
+
+          if [ "$ready" != "1" ]; then
+            echo "KOMPAS API port did not open" >&2
+            exit 21
+          fi
+
+      - name: Convert DXF and validate native CDW with KOMPAS API7
+        timeout-minutes: 6
+        run: |
+          cat > work/make_cdw.py <<'PY'
+          import os, sys, time, traceback
+          BIN = "/opt/ascon/kompas3d-v25/Bin"
+          sys.path.insert(0, BIN)
+          import ksapi
+          from constants import constants as c
+
+          src = os.path.abspath("work/950920_input.dxf")
+          dst = os.path.abspath("out/950920_Схема_исправлено.cdw")
+          imp = "/opt/ascon/kompas3d-v25/Libs/ImpExp/libdwgdxfImp.rtw"
+
+          print("source:", src, os.path.getsize(src))
+          print("target:", dst)
+          print("importer:", imp, os.path.exists(imp))
+
+          app = None
+          for i in range(30):
+              try:
+                  app = ksapi.GetKompas()
+              except Exception as e:
+                  print("GetKompas attempt", i, repr(e))
+              if app is not None:
+                  break
+              time.sleep(2)
+          if app is None:
+              raise RuntimeError("KOMPAS API connection not established")
+
+          print("application:", app.GetApplicationName(True))
+          print("app converter methods:", [x for x in dir(app) if "Convert" in x or "convert" in x])
+
+          docs = app.GetDocuments()
+          if os.path.exists(dst):
+              os.remove(dst)
+
+          # First choice: official DWG/DXF importer directly into requested CDW.
+          conv = app.GetConverterByPath(imp)
+          if conv is None:
+              raise RuntimeError("GetConverterByPath returned None")
+          print("converter type:", type(conv), "methods:", [x for x in dir(conv) if "Convert" in x or "convert" in x])
+
+          result = conv.Convert(src, dst, 0, False)
+          print("Converter.Convert ->", result)
+          print("target exists:", os.path.exists(dst), "size:", os.path.getsize(dst) if os.path.exists(dst) else 0)
+
+          # If the converter created a file, KOMPAS itself must recognize it as a drawing.
+          check = None
+          if os.path.exists(dst) and os.path.getsize(dst) > 1024:
+              try:
+                  check = docs.Open(dst, True, True)
+              except Exception:
+                  traceback.print_exc()
+                  check = None
+
+          # Fallback: regular Open(DXF) uses the same importer with current settings.
+          if check is None:
+              print("Direct conversion was not a reopenable drawing; trying Open(DXF) -> SaveAs(CDW)")
+              if os.path.exists(dst):
+                  os.remove(dst)
+              imported = docs.Open(src, True, False)
+              if imported is None:
+                  imported = app.GetActiveDocument()
+              if imported is None:
+                  raise RuntimeError("DXF import returned no document")
+              dtype = imported.GetDocumentType()
+              print("imported document type:", dtype, "name:", imported.GetName(), "path:", imported.GetFullPath())
+              if dtype != c.ksDocumentDrawing:
+                  raise RuntimeError(f"DXF was imported as document type {dtype}, not drawing type {c.ksDocumentDrawing}")
+              ok = imported.SaveAs(dst)
+              print("SaveAs(CDW) ->", ok)
+              if not os.path.exists(dst) or os.path.getsize(dst) <= 1024:
+                  raise RuntimeError("SaveAs did not create CDW")
+              try:
+                  imported.Close(c.kdDoNotSaveChanges)
+              except Exception:
+                  pass
+              check = docs.Open(dst, True, True)
+
+          if check is None:
+              raise RuntimeError("KOMPAS could not reopen generated CDW")
+
+          dtype = check.GetDocumentType()
+          name = check.GetName()
+          full = check.GetFullPath()
+          author = check.GetAuthor()
+          print("validated type:", dtype)
+          print("validated name:", name)
+          print("validated path:", full)
+          print("validated author:", author)
+          print("drawing constant:", c.ksDocumentDrawing)
+
+          if dtype != c.ksDocumentDrawing:
+              raise RuntimeError(f"Generated file is not a KOMPAS drawing: type={dtype}")
+
+          try:
+              sheets = check.GetLayoutSheets()
+              print("layout sheets:", sheets.GetCount())
+              if sheets.GetCount():
+                  sheet = sheets.GetItem(0)
+                  fmt = sheet.GetFormat()
+                  print("layout style:", sheet.GetLayoutStyleNumber())
+                  print("layout library:", sheet.GetLayoutLibraryFileName())
+                  print("sheet type:", sheet.GetSheetType())
+          except Exception:
+              traceback.print_exc()
+
+          try:
+              check.Close(c.kdDoNotSaveChanges)
+          except Exception:
+              pass
+
+          if not os.path.exists(dst) or os.path.getsize(dst) <= 1024:
+              raise RuntimeError("Final CDW missing/too small")
+
+          print("NATIVE_CDW_OK", os.path.getsize(dst))
+          PY
+
+          sudo -E env DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb HOME=/root \
+            PYTHONPATH=/opt/ascon/kompas3d-v25/Bin PYTHONIOENCODING=utf-8 \
+            timeout 330 python3 "$GITHUB_WORKSPACE/work/make_cdw.py" | tee logs/api-convert.log
+
+          test -s out/950920_Схема_исправлено.cdw
+          grep -q "NATIVE_CDW_OK" logs/api-convert.log
+
+      - name: Inspect native container
+        if: success()
+        run: |
+          set -euxo pipefail
+          file out/950920_Схема_исправлено.cdw
+          ls -lh out/950920_Схема_исправлено.cdw
+          python3 - <<'PY'
+          import zipfile, os
+          p='out/950920_Схема_исправлено.cdw'
+          print('size', os.path.getsize(p))
+          print('zip_container', zipfile.is_zipfile(p))
+          if zipfile.is_zipfile(p):
+              with zipfile.ZipFile(p) as z:
+                  print('members', z.namelist()[:40])
+                  print('testzip', z.testzip())
+                  if 'FileInfo' in z.namelist():
+                      print('FileInfo', z.read('FileInfo')[:500])
+          PY
+
+      - name: Upload native CDW and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 950920-native-cdw
+          path: |
+            out/
+            logs/
+          if-no-files-found: warn
