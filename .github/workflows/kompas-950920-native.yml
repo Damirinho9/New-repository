@@ -13,25 +13,14 @@ jobs:
       - name: Checkout temporary branch
         uses: actions/checkout@v4
 
-      - name: Install KOMPAS Invisible core and SDK
+      - name: Install KOMPAS Study v25 with built-in license
         run: |
           set -euxo pipefail
           MIRROR=""
-          for m in \
-            "https://mirror.math.princeton.edu/pub/ubuntu" \
-            "https://mirrors.edge.kernel.org/ubuntu" \
-            "https://ftp.osuosl.org/pub/ubuntu" \
-            "https://mirror.csclub.uwaterloo.ca/ubuntu" \
-            "https://archive.ubuntu.com/ubuntu"
-          do
-            echo "Probing $m"
-            if curl -LfsS --connect-timeout 5 --max-time 12 "$m/dists/noble/InRelease" -o /tmp/inrelease; then
-              MIRROR="$m"
-              break
-            fi
+          for m in "https://mirror.math.princeton.edu/pub/ubuntu" "https://mirrors.edge.kernel.org/ubuntu" "https://ftp.osuosl.org/pub/ubuntu" "https://archive.ubuntu.com/ubuntu"; do
+            if curl -LfsS --connect-timeout 5 --max-time 12 "$m/dists/noble/InRelease" -o /tmp/inrelease; then MIRROR="$m"; break; fi
           done
           test -n "$MIRROR"
-          echo "Using Ubuntu mirror: $MIRROR"
           sudo tee /etc/apt/sources.list.d/ubuntu.sources >/dev/null <<EOF
           Types: deb
           URIs: $MIRROR
@@ -41,21 +30,18 @@ jobs:
           EOF
           sudo rm -f /etc/apt/apt-mirrors.txt || true
           sudo apt-get clean
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends wget ca-certificates gnupg xvfb openbox net-tools iproute2 libxcb-res0 libxcb-dri2-0 libxcb-xkb1
-          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
-          sudo bash /tmp/ascon.sh || true
-          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+          sudo apt-get -o Acquire::Retries=10 update
+          sudo apt-get -o Acquire::Retries=10 install -y --no-install-recommends wget curl ca-certificates gnupg xvfb net-tools iproute2 libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0
+          echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get -o Acquire::Retries=10 update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=10 install -y --no-install-recommends ascon-kompas-study-v25
           dpkg -l 'ascon-kompas*' | tee installed.txt
           BIN=/opt/ascon/kompas3d-v25/Bin
-          test -x "$BIN/ksinvisible"
+          test -x "$BIN/kStudy"
           test -f "$BIN/ksapi.py"
           test -f "$BIN/constants.py"
-          find /opt/ascon/kompas3d-v25 -type f \( -iname '*dwgdxf*.rtw' -o -iname '*pdf2d*.so' \) -print | tee converters.txt
-          ldd "$BIN/ksinvisible" | tee ksinvisible-ldd.txt
-          ! grep -q 'not found' ksinvisible-ldd.txt
+          ldd "$BIN/kStudy" | tee kstudy-ldd.txt
+          ! grep -q 'not found' kstudy-ldd.txt
 
       - name: Decode corrected DXF
         run: |
@@ -67,33 +53,35 @@ jobs:
           grep -a -m1 "Пз-423.01.19.00.00 Э3" work/950920_input.dxf
           grep -a -m1 "ТДН-16000/110" work/950920_input.dxf
 
-      - name: Start KOMPAS Invisible and wait for API
-        timeout-minutes: 3
+      - name: Start KOMPAS Study in automation mode
+        timeout-minutes: 6
         run: |
           set -euxo pipefail
           BIN=/opt/ascon/kompas3d-v25/Bin
-          ln -sf "$BIN/ksinvisible" /tmp/kKompas
           export PYTHONPATH="$BIN"
           unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy || true
-          xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac" /tmp/kKompas -automation > logs/kompas-live.out 2> logs/kompas-live.err &
+          mkdir -p "$RUNNER_TEMP/xdg"
+          chmod 700 "$RUNNER_TEMP/xdg"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac" "$BIN/kStudy" -automation > logs/kompas-live.out 2> logs/kompas-live.err &
           echo $! > logs/wrapper.pid
           KP=""
-          for i in $(seq 1 50); do
+          for i in $(seq 1 120); do
             sleep 1
-            KP=$(pgrep -x kKompas | head -1 || true)
+            KP=$(pgrep -x kStudy | head -1 || true)
             [ -n "$KP" ] && break
           done
           echo "$KP" > logs/kompas.pid
           test -n "$KP"
           ps -o pid,comm,args -p "$KP" | tee logs/process.txt
           ready=0
-          for i in $(seq 1 60); do
+          for i in $(seq 1 240); do
             ss -ltnp > logs/sockets.txt || true
-            if grep -q "kKompas" logs/sockets.txt; then ready=1; break; fi
+            if grep -q "kStudy" logs/sockets.txt; then ready=1; break; fi
             sleep 1
           done
           cat logs/sockets.txt
-          cat logs/kompas-live.err || true
+          tail -100 logs/kompas-live.err || true
           test "$ready" = "1"
           python3 - <<'PY' | tee logs/api-smoke.txt
           import sys
@@ -105,8 +93,8 @@ jobs:
           print("APP_NAME=",app.GetApplicationName(True))
           print("BUILD=",app.GetBuildNumber())
           PY
-          echo "invisible" > work/kompas_backend
-          echo "headless" > work/kompas_display
+          echo "study-automation" > work/kompas_backend
+          echo "xvfb" > work/kompas_display
 
       - name: Build native A1 CDW directly with KOMPAS API7
         timeout-minutes: 8
