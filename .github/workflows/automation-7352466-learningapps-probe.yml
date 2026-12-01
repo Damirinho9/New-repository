@@ -1,17 +1,17 @@
-name: automation-7352466-online-cards-qa
+name: automation-7352466-unislide-probe
 
 on:
   push:
     branches:
       - automation-7352466
     paths:
-      - 'automation-7352466/verify-cards.js'
+      - 'automation-7352466/probe-unislide.js'
       - '.github/workflows/automation-7352466-learningapps-probe.yml'
 
 jobs:
-  verify:
+  probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,11 +21,11 @@ jobs:
         run: |
           npm init -y
           npm install playwright-core@latest
-      - name: Verify online cards
-        run: node automation-7352466/verify-cards.js
-      - name: Upload QA
+      - name: Probe public Unislide client
+        run: node automation-7352466/probe-unislide.js
+      - name: Upload probe
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: online-cards-qa
-          path: automation-7352466/cards-qa
+          name: unislide-public-probe
+          path: automation-7352466/unislide-probe
