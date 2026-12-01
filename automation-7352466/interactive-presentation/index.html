@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Интерактивная презентация - внутренняя политика Алексея Михайловича</title>
+<style>
+:root{font-family:Inter,Arial,sans-serif;color:#1e293b;background:#ebe7dc}*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:18px}
+.deck{width:min(1100px,100%);aspect-ratio:16/9;min-height:620px;background:#fff;border-radius:24px;box-shadow:0 22px 70px #0002;overflow:hidden;position:relative}
+.slide{display:none;height:100%;padding:58px 70px 78px;position:absolute;inset:0;background:linear-gradient(145deg,#fff 0%,#faf7ef 100%)}
+.slide.active{display:flex;flex-direction:column}
+.kicker{font-size:15px;letter-spacing:.14em;text-transform:uppercase;color:#8a5a44;font-weight:700}
+h1,h2{margin:14px 0 22px;color:#1f3657}h1{font-size:clamp(36px,5vw,64px);line-height:1.05}h2{font-size:clamp(30px,4vw,48px)}
+.lead{font-size:clamp(20px,2.4vw,30px);line-height:1.45;max-width:900px}
+ul{font-size:clamp(19px,2vw,27px);line-height:1.45;margin:0;padding-left:28px}li{margin:10px 0}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:18px;margin-top:14px}.box{background:#f4efe4;border-radius:18px;padding:20px;border:1px solid #e4dccb}
+.date{font-size:42px;font-weight:800;color:#8a5a44}.big{font-size:38px;font-weight:800;color:#1f3657}
+.q{font-size:clamp(23px,3vw,38px);font-weight:700;margin:10px 0 25px;color:#1f3657}
+.answers{display:grid;gap:12px;max-width:900px}.answers button,.action{font:inherit;text-align:left;border:1px solid #d6d3cc;background:#fff;padding:15px 18px;border-radius:14px;cursor:pointer;font-size:20px}.answers button:hover,.action:hover{background:#f7f3e9}
+.answers button.good{background:#dff5e5;border-color:#70b980}.answers button.bad{background:#fde2e2;border-color:#d98282}
+.feedback{margin-top:18px;font-size:19px;font-weight:700;min-height:28px}
+input[type=text]{width:min(760px,100%);font-size:22px;padding:15px;border:1px solid #c9c5bc;border-radius:12px}
+.order{display:flex;flex-wrap:wrap;gap:10px}.order button{font-size:18px;border:1px solid #c9c5bc;border-radius:12px;padding:12px;background:#fff;cursor:pointer}.chosen{margin-top:18px;font-size:19px;min-height:34px}
+.match{display:grid;grid-template-columns:1.1fr 1fr;gap:12px 18px;align-items:center;font-size:20px}.match select{font-size:18px;padding:10px;border-radius:10px}
+.poll label{display:block;font-size:22px;margin:14px 0}.poll-result{margin-top:20px;font-size:19px}
+.nav{position:absolute;bottom:0;left:0;right:0;height:62px;display:grid;grid-template-columns:140px 1fr 140px;align-items:center;background:#1f3657;color:#fff;padding:0 18px;z-index:20}
+.nav button{border:1px solid #ffffff55;color:#fff;background:#ffffff15;border-radius:10px;padding:9px 14px;cursor:pointer;font-weight:700}.nav button:disabled{opacity:.35}
+.progress{text-align:center}.bar{width:100%;height:5px;background:#ffffff33;border-radius:99px;margin-top:6px}.fill{height:100%;background:#e9c46a;border-radius:99px}
+.badge{display:inline-block;background:#eadcc9;color:#694738;border-radius:999px;padding:7px 12px;font-size:15px;font-weight:700;margin-right:8px}
+@media(max-width:760px){.deck{aspect-ratio:auto;min-height:760px}.slide{padding:40px 26px 76px}.grid{grid-template-columns:1fr}.nav{grid-template-columns:90px 1fr 90px}.match{grid-template-columns:1fr}.q{font-size:26px}}
+</style>
+</head>
+<body>
+<main class="deck" id="deck">
+<section class="slide active"><div class="kicker">История России - 7 класс</div><h1>Внутренняя политика царя Алексея Михайловича</h1><p class="lead">Ключевые события середины XVII века: усиление царской власти, Соляной бунт, Соборное уложение и городские восстания.</p><p><span class="badge">§ 35</span><span class="badge">1645-1650</span></p></section>
+<section class="slide"><div class="kicker">Информационный слайд 1</div><h2>Начало царствования</h2><div class="grid"><div class="box"><div class="date">1645</div><p class="lead">Начало царствования Алексея Михайловича.</p></div><div class="box"><div class="big">Тенденция</div><p class="lead">Укрепление центральной власти и самодержавия.</p></div></div></section>
+<section class="slide"><div class="kicker">Информационный слайд 2</div><h2>Борис Морозов</h2><ul><li>Боярин и воспитатель молодого царя.</li><li>Имел большое влияние на управление государством.</li><li>Налоговая политика правительства усилила недовольство населения.</li></ul></section>
+<section class="slide"><div class="kicker">Информационный слайд 3</div><h2>Соляной бунт 1648 года</h2><ul><li>Крупное выступление в Москве.</li><li>Одна из причин - рост налоговой нагрузки.</li><li>Недовольство было направлено и против влиятельных царских советников.</li></ul></section>
+<section class="slide"><div class="kicker">Информационный слайд 4</div><h2>Соборное уложение 1649 года</h2><ul><li>Новый свод законов Российского государства.</li><li>Закреплял изменения в государственном и общественном устройстве.</li><li>Усиливал крепостную зависимость крестьян.</li></ul></section>
+<section class="slide"><div class="kicker">Информационный слайд 5</div><h2>Посадские люди</h2><ul><li>Городское население, связанное с государственными повинностями.</li><li>Законодательство укрепляло их прикрепление к посаду.</li><li>Финансовое давление становилось источником городского недовольства.</li></ul></section>
+<section class="slide"><div class="kicker">Информационный слайд 6</div><h2>Новгород и Псков - 1650</h2><p class="lead">В 1650 году крупные городские выступления произошли в Новгороде и Пскове. Они продолжили череду социальных конфликтов середины XVII века.</p></section>
+
+<section class="slide quiz"><div class="kicker">Вопрос 1 - один ответ</div><div class="q">В каком году произошел Соляной бунт?</div><div class="answers" data-correct="1648"><button>1645</button><button>1648</button><button>1649</button><button>1650</button></div><div class="feedback"></div></section>
+<section class="slide quiz-open"><div class="kicker">Вопрос 2 - открытый ответ</div><div class="q">Как назывался свод законов, принятый в 1649 году?</div><input type="text" placeholder="Введите ответ"><button class="action check-open" data-answer="соборное уложение">Проверить</button><div class="feedback"></div></section>
+<section class="slide quiz-order"><div class="kicker">Вопрос 3 - порядок</div><div class="q">Расположите события по времени - нажимайте от раннего к позднему.</div><div class="order" data-seq="1645|1648|1649|1650"><button>1650 - восстания в Новгороде и Пскове</button><button>1648 - Соляной бунт</button><button>1645 - начало царствования</button><button>1649 - Соборное уложение</button></div><div class="chosen"></div><button class="action check-order">Проверить порядок</button><div class="feedback"></div></section>
+<section class="slide quiz"><div class="kicker">Вопрос 4 - один ответ</div><div class="q">Кто был влиятельным боярином и воспитателем царя?</div><div class="answers" data-correct="Борис Морозов"><button>Борис Морозов</button><button>Степан Разин</button><button>Аввакум</button><button>Иван Болотников</button></div><div class="feedback"></div></section>
+<section class="slide quiz-match"><div class="kicker">Вопрос 5 - сопоставление</div><div class="q">Соотнесите понятия и определения.</div><div class="match">
+<span>Соборное уложение</span><select data-right="Свод законов 1649 года"><option>- выберите -</option><option>Свод законов 1649 года</option><option>Городское население</option><option>Выступление 1648 года</option></select>
+<span>Посадские люди</span><select data-right="Городское население"><option>- выберите -</option><option>Свод законов 1649 года</option><option>Городское население</option><option>Выступление 1648 года</option></select>
+<span>Соляной бунт</span><select data-right="Выступление 1648 года"><option>- выберите -</option><option>Свод законов 1649 года</option><option>Городское население</option><option>Выступление 1648 года</option></select>
+</div><button class="action check-match">Проверить</button><div class="feedback"></div></section>
+<section class="slide"><div class="kicker">Опрос</div><div class="q">Что в теме оказалось самым запоминающимся?</div><div class="poll"><label><input type="radio" name="poll" value="Соляной бунт"> Соляной бунт</label><label><input type="radio" name="poll" value="Соборное уложение"> Соборное уложение</label><label><input type="radio" name="poll" value="Городские восстания"> Восстания 1650 года</label><label><input type="radio" name="poll" value="Борис Морозов"> Борис Морозов</label></div><button class="action save-poll">Сохранить ответ</button><div class="poll-result"></div></section>
+<section class="slide"><div class="kicker">Итог</div><h2>Главное</h2><ul><li>1648 - Соляной бунт.</li><li>1649 - Соборное уложение.</li><li>Усиление самодержавной власти.</li><li>Усиление крепостной зависимости крестьян.</li><li>1650 - выступления в Новгороде и Пскове.</li></ul></section>
+
+<nav class="nav"><button id="prev">← Назад</button><div class="progress"><span id="counter"></span><div class="bar"><div class="fill" id="fill"></div></div></div><button id="next">Вперед →</button></nav>
+</main>
+<script>
+const slides=[...document.querySelectorAll('.slide')];let idx=0;
+function show(n){idx=Math.max(0,Math.min(slides.length-1,n));slides.forEach((s,i)=>s.classList.toggle('active',i===idx));counter.textContent=(idx+1)+' / '+slides.length;fill.style.width=((idx+1)/slides.length*100)+'%';prev.disabled=idx===0;next.disabled=idx===slides.length-1}
+prev.onclick=()=>show(idx-1);next.onclick=()=>show(idx+1);document.addEventListener('keydown',e=>{if(e.key==='ArrowRight')show(idx+1);if(e.key==='ArrowLeft')show(idx-1)});
+document.querySelectorAll('.answers').forEach(a=>a.querySelectorAll('button').forEach(b=>b.onclick=()=>{a.querySelectorAll('button').forEach(x=>x.disabled=true);const ok=b.textContent.trim()===a.dataset.correct;b.classList.add(ok?'good':'bad');if(!ok)[...a.querySelectorAll('button')].find(x=>x.textContent.trim()===a.dataset.correct)?.classList.add('good');a.parentElement.querySelector('.feedback').textContent=ok?'Верно!':'Неверно. Правильный ответ выделен.'}));
+document.querySelectorAll('.check-open').forEach(b=>b.onclick=()=>{const s=b.closest('.slide'),v=s.querySelector('input').value.trim().toLowerCase().replace(/ё/g,'е');const a=b.dataset.answer.replace(/ё/g,'е');s.querySelector('.feedback').textContent=v.includes(a)?'Верно!':'Нужно вспомнить название свода законов 1649 года.'});
+document.querySelectorAll('.quiz-order').forEach(s=>{const chosen=[];const box=s.querySelector('.chosen');s.querySelectorAll('.order button').forEach(b=>b.onclick=()=>{if(b.disabled)return;b.disabled=true;chosen.push(b.textContent.trim());box.textContent=chosen.join(' → ')});s.querySelector('.check-order').onclick=()=>{const years=chosen.map(x=>x.slice(0,4)).join('|');s.querySelector('.feedback').textContent=years===s.querySelector('.order').dataset.seq?'Верно!':'Порядок неверный. Очистите слайд перезагрузкой страницы и попробуйте еще раз.'}});
+document.querySelectorAll('.check-match').forEach(b=>b.onclick=()=>{const s=b.closest('.slide');const ok=[...s.querySelectorAll('select')].every(x=>x.value===x.dataset.right);s.querySelector('.feedback').textContent=ok?'Все пары верны!':'Есть ошибка - проверьте соответствия.'});
+document.querySelector('.save-poll').onclick=()=>{const v=document.querySelector('input[name=poll]:checked')?.value;document.querySelector('.poll-result').textContent=v?'Ваш ответ: '+v:'Сначала выберите вариант.'};
+show(0);
+</script>
+</body></html>
