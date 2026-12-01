@@ -14,7 +14,7 @@ if app is None:
 print("APP_NAME=", app.GetApplicationName(True))
 print("BUILD=", app.GetBuildNumber())
 
-matches = list(Path("/opt/ascon/kompas3d-v25").rglob("dwgdxfImp.rtw"))
+matches = list(Path("/opt/ascon/kompas3d-v25").rglob("*dwgdxfImp.rtw"))
 print("IMPORTERS=", [str(x) for x in matches])
 if not matches:
     raise SystemExit("dwgdxfImp.rtw not found")
