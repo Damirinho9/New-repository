@@ -1,0 +1,44 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Онлайн-тест - внутренняя политика Алексея Михайловича</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#eef0f3;color:#243044;padding:24px}.app{max-width:900px;margin:auto}.head,.q,.result{background:white;border-radius:18px;padding:24px;margin-bottom:16px;box-shadow:0 6px 24px #00000010}.head h1{margin:0;color:#1f3a60}.muted{color:#6b7280}.q h3{margin-top:0}.opts label{display:block;padding:9px 10px;margin:5px 0;border-radius:10px;border:1px solid transparent}.opts label:hover{background:#f7f7f7}.text{font-size:18px;padding:11px;border:1px solid #c9ced6;border-radius:10px;width:min(520px,100%)}.order{display:flex;flex-wrap:wrap;gap:8px}.order button{padding:9px 12px;border:1px solid #c7ccd4;background:white;border-radius:10px;cursor:pointer}.chosen{min-height:36px;margin-top:10px;color:#596273}.match{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center}.match select{font-size:16px;padding:8px}.imgbox{width:260px;height:150px;border-radius:14px;background:#f6f1e7;border:1px solid #d9d0bf;display:grid;place-items:center;margin:12px 0}.submit{font-size:20px;font-weight:700;background:#1f3a60;color:white;border:0;border-radius:14px;padding:15px 22px;cursor:pointer}.result{display:none}.result.show{display:block}.good{color:#17753c}.bad{color:#b13b3b}.bar{height:12px;background:#e2e5e9;border-radius:99px;overflow:hidden}.fill{height:100%;background:#1f3a60;width:0}.small{font-size:14px;color:#6b7280}
+</style></head><body><main class="app">
+<section class="head"><h1>Внутренняя политика царя Алексея Михайловича</h1><p class="muted">Итоговый тест - 12 заданий разных типов. После отправки вы получите баллы и процент.</p></section>
+<form id="test">
+<section class="q"><h3>1. В каком году произошел Соляной бунт?</h3><div class="opts"><label><input type="radio" name="q1" value="1645"> 1645</label><label><input type="radio" name="q1" value="1648"> 1648</label><label><input type="radio" name="q1" value="1649"> 1649</label><label><input type="radio" name="q1" value="1650"> 1650</label></div></section>
+<section class="q"><h3>2. В каком году было принято Соборное уложение?</h3><input class="text" type="number" id="q2" min="1600" max="1700"></section>
+<section class="q"><h3>3. Кто был влиятельным боярином и воспитателем царя?</h3><input class="text" type="text" id="q3" placeholder="Имя и фамилия"></section>
+<section class="q"><h3>4. Выберите ДВА верных положения.</h3><div class="opts"><label><input type="checkbox" name="q4" value="serf"> Соборное уложение усилило крепостную зависимость крестьян.</label><label><input type="checkbox" name="q4" value="auto"> Усиливалась самодержавная власть.</label><label><input type="checkbox" name="q4" value="free"> Крестьяне получили полную свободу перехода.</label><label><input type="checkbox" name="q4" value="elect"> Царь стал избираться населением.</label></div></section>
+<section class="q"><h3>5. Кого называли посадскими людьми?</h3><div class="opts"><label><input type="radio" name="q5" value="town"> Городское население, несшее государственные повинности</label><label><input type="radio" name="q5" value="noble"> Только дворян</label><label><input type="radio" name="q5" value="clergy"> Духовенство</label></div></section>
+<section class="q"><h3>6. Расположите события по времени.</h3><div class="order" data-id="q6"><button type="button">1650 - Новгород и Псков</button><button type="button">1649 - Соборное уложение</button><button type="button">1645 - начало царствования</button><button type="button">1648 - Соляной бунт</button></div><div class="chosen" id="q6chosen"></div><button type="button" id="q6reset">Сбросить порядок</button></section>
+<section class="q"><h3>7. Соотнесите понятия.</h3><div class="match">
+<span>Соборное уложение</span><select id="m1"><option value="">-</option><option>Свод законов 1649 года</option><option>Выступление 1648 года</option><option>Городское население</option></select>
+<span>Соляной бунт</span><select id="m2"><option value="">-</option><option>Свод законов 1649 года</option><option>Выступление 1648 года</option><option>Городское население</option></select>
+<span>Посадские люди</span><select id="m3"><option value="">-</option><option>Свод законов 1649 года</option><option>Выступление 1648 года</option><option>Городское население</option></select>
+</div></section>
+<section class="q"><h3>8. Графическое задание. Какой документ символически показан на рисунке?</h3><div class="imgbox"><svg width="220" height="120" viewBox="0 0 220 120" aria-label="Старинная книга"><rect x="35" y="15" width="150" height="92" rx="8" fill="#8b5e3c"/><rect x="45" y="23" width="130" height="76" rx="5" fill="#ead9b8"/><path d="M110 23v76" stroke="#8b5e3c" stroke-width="3"/><text x="110" y="55" text-anchor="middle" font-size="15" font-family="serif" fill="#533a29">1649</text><text x="110" y="77" text-anchor="middle" font-size="12" font-family="serif" fill="#533a29">СВОД ЗАКОНОВ</text></svg></div><div class="opts"><label><input type="radio" name="q8" value="ulozhenie"> Соборное уложение</label><label><input type="radio" name="q8" value="sudebnik"> Судебник 1550 года</label><label><input type="radio" name="q8" value="manifest"> Манифест</label></div></section>
+<section class="q"><h3>9. В каких городах произошли восстания 1650 года?</h3><input class="text" type="text" id="q9" placeholder="Два города через запятую"></section>
+<section class="q"><h3>10. Какая тенденция характеризовала верховную власть?</h3><div class="opts"><label><input type="radio" name="q10" value="auto"> Усиление самодержавия</label><label><input type="radio" name="q10" value="weak"> Ослабление царской власти</label><label><input type="radio" name="q10" value="elect"> Выборность монарха</label></div></section>
+<section class="q"><h3>11. Что было одной из причин городского недовольства?</h3><div class="opts"><label><input type="radio" name="q11" value="tax"> Рост налоговой нагрузки</label><label><input type="radio" name="q11" value="none"> Полная отмена налогов</label><label><input type="radio" name="q11" value="ind"> Политическая независимость городов</label></div></section>
+<section class="q"><h3>12. Закончите фразу: Соборное уложение было принято в ______ году.</h3><input class="text" type="text" id="q12"></section>
+<button class="submit" type="submit">Завершить тест</button>
+</form>
+<section class="result" id="result"><h2 id="rtitle"></h2><p id="rtext"></p><div class="bar"><div class="fill" id="fill"></div></div><p class="small">Максимум - 12 баллов.</p><button onclick="location.reload()">Пройти заново</button></section>
+</main>
+<script>
+let order=[];const ob=document.querySelector('[data-id=q6]'),chosen=document.getElementById('q6chosen');function draw(){chosen.textContent=order.join(' → ')}
+ob.querySelectorAll('button').forEach(b=>b.onclick=()=>{if(b.disabled)return;b.disabled=true;order.push(b.textContent);draw()});q6reset.onclick=()=>{order=[];ob.querySelectorAll('button').forEach(b=>b.disabled=false);draw()};
+function val(name){return document.querySelector('input[name='+name+']:checked')?.value||''}
+test.onsubmit=e=>{e.preventDefault();let s=0;
+if(val('q1')==='1648')s++;
+if(q2.value==='1649')s++;
+if(q3.value.trim().toLowerCase().replace(/ё/g,'е').includes('борис морозов'))s++;
+const c=[...document.querySelectorAll('input[name=q4]:checked')].map(x=>x.value).sort().join('|');if(c==='auto|serf')s++;
+if(val('q5')==='town')s++;
+if(order.map(x=>x.slice(0,4)).join('|')==='1645|1648|1649|1650')s++;
+if(m1.value==='Свод законов 1649 года'&&m2.value==='Выступление 1648 года'&&m3.value==='Городское население')s++;
+if(val('q8')==='ulozhenie')s++;
+const t=q9.value.trim().toLowerCase();if(t.includes('новгород')&&t.includes('псков'))s++;
+if(val('q10')==='auto')s++;if(val('q11')==='tax')s++;if(q12.value.trim()==='1649')s++;
+const p=Math.round(s/12*100);rtitle.textContent='Результат: '+s+' из 12';rtext.textContent=p+'%. '+(p>=85?'Отличное знание темы.':p>=65?'Тема усвоена хорошо.':p>=50?'Основные факты усвоены, но стоит повторить материал.':'Нужно повторить тему.');fill.style.width=p+'%';result.classList.add('show');result.scrollIntoView({behavior:'smooth'})};
+</script></body></html>
