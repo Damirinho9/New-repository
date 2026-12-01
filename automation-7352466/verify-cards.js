@@ -4,7 +4,9 @@ async function main(){
  const exe=['/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium'].find(fs.existsSync);
  const {chromium}=require('playwright-core');
  const browser=await chromium.launch({headless:true,executablePath:exe,args:['--no-sandbox','--disable-dev-shm-usage']});
- const context=await browser.newContext({locale:'ru-RU',viewport:{width:1400,height:1000}});\n await context.addCookies([{name:'__Http-phish',value:'1',domain:'rawcdn.githack.com',path:'/'}]);\n const page=await context.newPage();
+ const context=await browser.newContext({locale:'ru-RU',viewport:{width:1400,height:1000}});
+ await context.addCookies([{name:'__Http-phish',value:'1',domain:'rawcdn.githack.com',path:'/'}]);
+ const page=await context.newPage();
  const res=await page.goto('https://rawcdn.githack.com/Damirinho9/New-repository/4ee8ec11802dc59346b9008765ae90e02062ecc1/automation-7352466/online-cards/index.html',{waitUntil:'networkidle',timeout:60000});
  const initial={status:res.status(),url:page.url(),title:await page.title(),term:await page.locator('#term').innerText(),counter:await page.locator('#counter').innerText()};
  await page.screenshot({path:'automation-7352466/cards-qa/front.png',fullPage:true});
