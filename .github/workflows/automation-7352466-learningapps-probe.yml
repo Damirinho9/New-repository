@@ -1,15 +1,15 @@
-name: automation-7352466-learningapps-probe
+name: automation-7352466-learningapps-free
 
 on:
   push:
     branches:
       - automation-7352466
     paths:
-      - 'automation-7352466/**'
+      - 'automation-7352466/create2.js'
       - '.github/workflows/automation-7352466-learningapps-probe.yml'
 
 jobs:
-  probe:
+  create-chronology:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -22,11 +22,11 @@ jobs:
           npm init -y
           npm install playwright-core@latest
           which google-chrome || which google-chrome-stable || which chromium || which chromium-browser || true
-      - name: Run probe
-        run: node automation-7352466/probe.js
-      - name: Upload probe artifact
+      - name: Create LearningApps chronology
+        run: node automation-7352466/create2.js
+      - name: Upload result
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: learningapps-probe
-          path: automation-7352466/output
+          name: learningapps-chronology
+          path: automation-7352466/output2
