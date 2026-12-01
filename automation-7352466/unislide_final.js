@@ -45,7 +45,7 @@ async function fillPoll(p,q,opts){const ed=p.locator('.ql-editor[data-placeholde
  await selectType(p,'С вариантами ответов',1);
  await fillPoll(p,'Какое последствие внутренней политики Алексея Михайловича вы считаете наиболее значимым?',['Принятие Соборного уложения 1649 года','Усиление самодержавной власти','Изменение положения посадских людей','Усиление крепостной зависимости']);
  await p.waitForTimeout(2500);
- const launch=await p.getByRole('link',{name:'Запустить'}).getAttribute('href');
+ const launchHref=await p.getByRole('link',{name:'Запустить'}).getAttribute('href');const launch=new URL(launchHref,'https://app.unislide.io').href;
  const editUrl=p.url();await snap(p,'01_editor_final');
  const pub=await b.newPage({locale:'ru-RU',viewport:{width:1600,height:1000}});await pub.goto(launch,{waitUntil:'domcontentloaded',timeout:60000});await pub.waitForTimeout(4500);await snap(pub,'02_public_launch');
  const publicText=(await pub.locator('body').innerText()).slice(0,12000);
