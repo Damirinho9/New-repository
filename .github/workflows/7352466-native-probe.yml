@@ -1,0 +1,30 @@
+name: 7352466 native online probes
+on:
+  push:
+    branches: [automation-7352466-native-online]
+    paths:
+      - 'automation-7352466/native_probe.js'
+      - '.github/workflows/7352466-native-probe.yml'
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [wordwall, quizlet, unislide, joyteka, otp, tilda]
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          npm init -y
+          npm install playwright-core@latest
+      - name: Probe ${{ matrix.platform }}
+        run: node automation-7352466/native_probe.js ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe-${{ matrix.platform }}
+          path: automation-7352466/native-probe/${{ matrix.platform }}
