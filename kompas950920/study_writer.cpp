@@ -63,9 +63,13 @@ int run_950920_writer(){
     auto lm=app.GetApplicationLicenseManager();
     bool lic2=lm && lm->IsKompasModuleActive(ksKompasModule2D);
     logx(std::string("TRY=")+std::to_string(g_attempts)+" LICENSE_2D="+(lic2?"1":"0"));
-    if(!lic2) return g_attempts<120?3:1;
 
-    auto docs=app.GetDocuments(); if(!docs){ logx("FAIL documents"); return 1; }
+    // Do not gate document creation on IsKompasModuleActive().
+    // In KOMPAS Study the built-in educational 2D entitlement is activated lazily
+    // when the first drawing is actually created/opened.  Earlier runs waited for
+    // LICENSE_2D to become true and therefore never triggered the module itself.
+    auto docs=app.GetDocuments();
+    if(!docs){ logx("DOCUMENTS_PENDING"); return g_attempts<180?3:1; }
     if(!g_doc){
       g_doc=docs->AddWithDefaultSettings(ksDocumentDrawing,true);
       logx(std::string("ADD_DEFAULT_DRAWING=")+(g_doc?"1":"0"));
@@ -73,13 +77,13 @@ int run_950920_writer(){
         g_doc=docs->Add(ksDocumentDrawing,true);
         logx(std::string("ADD_DRAWING=")+(g_doc?"1":"0"));
       }
-      if(!g_doc) return g_attempts<120?3:1;
+      if(!g_doc) return g_attempts<180?3:1;
     }
 
     IKompasDocument2DPtr d2{}; IViewPtr view{}; IDrawingContainerPtr dc{};
     if(!ready2d(g_doc,d2,view,dc)){
       logx("DRAWING_CONTEXT_PENDING");
-      return g_attempts<120?3:1;
+      return g_attempts<180?3:1;
     }
     logx("DRAWING_CONTEXT_READY");
 
