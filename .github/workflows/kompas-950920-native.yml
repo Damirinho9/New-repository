@@ -105,11 +105,14 @@ jobs:
           test -S /tmp/.X11-unix/X119
           export DISPLAY=:119 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1
           export LD_LIBRARY_PATH="$BIN"
+          SAMPLE=$(find /opt/ascon/kompas3d-v25 -type f -iname '*.cdw' -print -quit 2>/dev/null || true)
+          echo "BOOTSTRAP_SAMPLE=$SAMPLE" | tee logs/sample.txt
+          test -n "$SAMPLE"
           setsid dbus-run-session -- env \
             HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" \
             DISPLAY=:119 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
             LD_LIBRARY_PATH="$BIN" LD_PRELOAD=/tmp/950920_bootstrap.so \
-            "$BIN/kStudy" >logs/study.out 2>logs/study.err &
+            "$BIN/kStudy" "$SAMPLE" >logs/study.out 2>logs/study.err &
           KP=$!
           echo "$KP" > logs/study.pid
           ok=0
