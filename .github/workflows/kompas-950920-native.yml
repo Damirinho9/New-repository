@@ -11,127 +11,125 @@ permissions:
 jobs:
   build-native-cdw:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Checkout temporary branch
         uses: actions/checkout@v4
 
-      - name: Install KOMPAS Invisible core and SDK
+      - name: Run KOMPAS Study v25 inside supported Astra Linux 1.8 container
         shell: bash
+        timeout-minutes: 20
         run: |
           set -euxo pipefail
-          MIRROR=""
-          for m in             "https://mirror.math.princeton.edu/pub/ubuntu"             "https://mirrors.edge.kernel.org/ubuntu"             "https://ftp.osuosl.org/pub/ubuntu"             "https://archive.ubuntu.com/ubuntu"
-          do
-            if curl -LfsS --connect-timeout 5 --max-time 12 "$m/dists/noble/InRelease" -o /tmp/inrelease; then
-              MIRROR="$m"
-              break
-            fi
-          done
-          test -n "$MIRROR"
-          sudo tee /etc/apt/sources.list.d/ubuntu.sources >/dev/null <<EOF
-          Types: deb
-          URIs: $MIRROR
-          Suites: noble noble-updates noble-backports noble-security
-          Components: main restricted universe multiverse
-          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          EOF
-          sudo rm -f /etc/apt/apt-mirrors.txt || true
-          sudo apt-get clean
-          sudo apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
-          sudo apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends             wget curl ca-certificates gnupg xvfb xauth dbus dbus-x11 procps iproute2 file unzip             libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0 libxcb-cursor0             libxcb-ewmh2 libxcb-icccm4 libxcb-keysyms1 libxcb-image0             libxcb-render-util0 libxcb-util1 libxcb-xinerama0 libxkbcommon-x11-0             libxcb-composite0 libxcb-shape0 libxv1 libopengl0 libglu1-mesa
-          echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
-          sudo apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends             ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
-          BIN=/opt/ascon/kompas3d-v25/Bin
-          test -x "$BIN/ksinvisible"
-          test -f "$BIN/ksapi.py"
-          test -f "$BIN/constants.py"
-          ldd "$BIN/ksinvisible" | tee /tmp/ksinvisible-ldd.txt
-          ! grep -q 'not found' /tmp/ksinvisible-ldd.txt
+          mkdir -p out logs
+          docker pull registry.astralinux.ru/library/astra/ubi18:latest
+          docker run --rm --name kompas950920             --shm-size=2g             -v "$PWD:/workspace"             -w /workspace             registry.astralinux.ru/library/astra/ubi18:latest             bash -lc '
+              set -euxo pipefail
+              export DEBIAN_FRONTEND=noninteractive
 
-      - name: Run KOMPAS Invisible and build native drawing
-        shell: bash
-        timeout-minutes: 8
-        run: |
-          set -euxo pipefail
-          mkdir -p out logs "$RUNNER_TEMP/xdg"
-          chmod 700 "$RUNNER_TEMP/xdg"
-          BIN=/opt/ascon/kompas3d-v25/Bin
-          export PYTHONPATH="$BIN"
-          export PYTHONIOENCODING=utf-8
-          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
-          unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy || true
+              apt-get -o Acquire::Retries=8 update
+              apt-get -o Acquire::Retries=8 install -y --no-install-recommends                 wget curl ca-certificates gnupg python3 xvfb xauth dbus dbus-x11                 procps iproute2 file unzip                 libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0 libxcb-cursor0                 libxcb-ewmh2 libxcb-icccm4 libxcb-keysyms1 libxcb-image0                 libxcb-render-util0 libxcb-util1 libxcb-xinerama0 libxkbcommon-x11-0                 libxcb-composite0 libxcb-shape0 libxv1 libopengl0 libglu1-mesa
 
-          ln -sf "$BIN/ksinvisible" /tmp/kKompas
-          xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac" /tmp/kKompas -automation >logs/kompas-live.out 2>logs/kompas-live.err &
-          WR=$!
-          trap 'kill "$WR" 2>/dev/null || true' EXIT
+              bash -c "$(wget -qO- https://repo.ascon.ru/scripts/ascon-stable-deb.sh)" || true
+              bash -c "$(wget -qO- https://repo.ascon.ru/personal/scripts/ascon-personal-deb.sh)" || true
+              echo "deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main" > /etc/apt/sources.list.d/ascon-stable.list
+              echo "deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main" > /etc/apt/sources.list.d/ascon-personal.list
+              apt-get -o Acquire::Retries=8 update
+              apt-get -o Acquire::Retries=8 install -y --no-install-recommends                 ascon-kompas-study-v25
 
-          KP=""
-          for i in $(seq 1 60); do
-            sleep 1
-            KP=$(pgrep -x kKompas | head -1 || true)
-            [ -n "$KP" ] && break
-          done
-          test -n "$KP"
-          ready=0
-          for i in $(seq 1 80); do
-            ss -ltnp > logs/sockets.txt || true
-            if grep -q "kKompas" logs/sockets.txt; then ready=1; break; fi
-            kill -0 "$KP" 2>/dev/null || break
-            sleep 1
-          done
-          test "$ready" = 1
+              BIN=/opt/ascon/kompas3d-v25/Bin
+              test -x "$BIN/kStudy"
+              test -f "$BIN/ksapi.py"
+              test -f "$BIN/constants.py"
 
-          python3 - <<'PY' | tee logs/api-probe.txt
-          import sys
-          sys.path.insert(0, "/opt/ascon/kompas3d-v25/Bin")
-          import ksapi
-          from constants import constants as c
-          app=ksapi.GetKompas()
-          if app is None:
-              raise SystemExit("GetKompas returned None")
-          print("APP_NAME=",app.GetApplicationName(True))
-          print("BUILD=",app.GetBuildNumber())
-          docs=app.GetDocuments()
-          d=docs.Add(c.ksDocumentDrawing, True)
-          print("DRAWING_ADD_PROBE=",d)
-          if d is None:
-              raise SystemExit("Invisible API cannot create drawing with Add")
-          print("PROBE_TYPE=",d.GetDocumentType())
-          d.Close(c.kdDoNotSaveChanges)
-          PY
+              mkdir -p /tmp/xdg "$HOME/.config/ascon/KOMPAS-3D Study/25" "$HOME/.config/ascon/KOMPAS-3D/25"
+              chmod 700 /tmp/xdg
+              export XDG_RUNTIME_DIR=/tmp/xdg
+              RES=$(find "$BIN" /opt/ascon/kompas3d-v25 -type f -name QtResources.bin -print -quit 2>/dev/null || true)
+              if [ -n "$RES" ]; then
+                cp -f "$RES" "$HOME/.config/ascon/KOMPAS-3D Study/25/QtResources.bin" || true
+                cp -f "$RES" "$HOME/.config/ascon/KOMPAS-3D/25/QtResources.bin" || true
+              fi
 
-          python3 kompas950920/build_native.py | tee logs/native-build.txt
-          test -s out/950920_Схема_исправлено.cdw
-          grep -q "NATIVE_CDW_OK" logs/native-build.txt
-          grep -q "REOPEN_TYPE" logs/native-build.txt
+              Xvfb :99 -screen 0 1920x1080x24 -ac +extension GLX +render -noreset >/workspace/logs/xvfb.out 2>/workspace/logs/xvfb.err &
+              XV=$!
+              trap "kill $XV 2>/dev/null || true; kill $KP 2>/dev/null || true" EXIT
+              sleep 2
+              export DISPLAY=:99 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 LD_LIBRARY_PATH="$BIN"
+              export PYTHONPATH="$BIN"
+              export PYTHONIOENCODING=utf-8
+              unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy || true
 
-          python3 - <<'PY' | tee logs/container-check.txt
-          import zipfile, pathlib
-          p=pathlib.Path("out/950920_Схема_исправлено.cdw")
-          print("SIZE=",p.stat().st_size)
-          print("ZIP=",zipfile.is_zipfile(p))
-          if not zipfile.is_zipfile(p):
-              raise SystemExit("Not a modern KOMPAS container")
-          with zipfile.ZipFile(p) as z:
-              bad=z.testzip()
-              print("TESTZIP=",bad)
-              if bad is not None:
-                  raise SystemExit("CRC failure")
-              blob=b""
-              for n in z.namelist():
-                  try:
-                      if z.getinfo(n).file_size < 3000000:
-                          blob += z.read(n)
-                  except Exception:
-                      pass
-              for marker in [b"Bolted plate",b"turovnikoff",b"CDW compatible writer"]:
-                  print("FORBIDDEN",marker,marker in blob)
-                  if marker in blob:
-                      raise SystemExit("foreign sample marker")
-          PY
+              dbus-run-session -- "$BIN/kStudy" -automation >/workspace/logs/study.out 2>/workspace/logs/study.err &
+              KP=$!
+
+              ready=0
+              for i in $(seq 1 180); do
+                if ss -ltnp 2>/dev/null | grep -q kStudy; then ready=1; break; fi
+                kill -0 "$KP" 2>/dev/null || break
+                sleep 1
+              done
+              echo "READY=$ready" | tee /workspace/logs/startup.txt
+              pgrep -a kStudy | tee -a /workspace/logs/startup.txt || true
+              ss -ltnp | grep -E "kStudy|LISTEN" | tee -a /workspace/logs/startup.txt || true
+              tail -120 /workspace/logs/study.err | tee /workspace/logs/study-tail.txt || true
+              test "$ready" = 1
+
+              python3 - <<"PY" | tee /workspace/logs/license-probe.txt
+import sys
+sys.path.insert(0,"/opt/ascon/kompas3d-v25/Bin")
+import ksapi
+from constants import constants as c
+app=ksapi.GetKompas()
+if app is None:
+    raise SystemExit("GetKompas returned None")
+print("APP_NAME=",app.GetApplicationName(True))
+print("BUILD=",app.GetBuildNumber())
+lm=app.GetApplicationLicenseManager()
+active=bool(lm and lm.IsKompasModuleActive(c.ksKompasModule2D))
+print("LICENSE_2D=",int(active))
+docs=app.GetDocuments()
+d=docs.Add(c.ksDocumentDrawing,True)
+print("DRAWING_ADD=",d)
+if d is None:
+    d=docs.AddWithDefaultSettings(c.ksDocumentDrawing,True)
+    print("DRAWING_DEFAULT=",d)
+if d is None:
+    raise SystemExit("Cannot create ksDocumentDrawing in supported Astra Study")
+print("PROBE_TYPE=",d.GetDocumentType())
+d.Close(c.kdDoNotSaveChanges)
+PY
+
+              python3 /workspace/kompas950920/build_native.py | tee /workspace/logs/native-build.txt
+              test -s /workspace/out/950920_Схема_исправлено.cdw
+              grep -q NATIVE_CDW_OK /workspace/logs/native-build.txt
+              grep -q REOPEN_TYPE /workspace/logs/native-build.txt
+
+              python3 - <<"PY" | tee /workspace/logs/container-check.txt
+import zipfile, pathlib
+p=pathlib.Path("/workspace/out/950920_Схема_исправлено.cdw")
+print("SIZE=",p.stat().st_size)
+print("ZIP=",zipfile.is_zipfile(p))
+if not zipfile.is_zipfile(p):
+    raise SystemExit("Not modern KOMPAS container")
+with zipfile.ZipFile(p) as z:
+    bad=z.testzip()
+    print("TESTZIP=",bad)
+    if bad is not None:
+        raise SystemExit("CRC failure")
+    blob=b""
+    for n in z.namelist():
+        try:
+            if z.getinfo(n).file_size < 3000000:
+                blob+=z.read(n)
+        except Exception:
+            pass
+    for marker in [b"Bolted plate",b"turovnikoff",b"CDW compatible writer"]:
+        print("FORBIDDEN",marker,marker in blob)
+        if marker in blob:
+            raise SystemExit("foreign sample marker")
+PY
+            '
 
       - name: Upload native CDW and diagnostics
         if: always()
