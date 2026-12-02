@@ -4,7 +4,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 apt-get -o Acquire::Retries=8 update
 apt-get -o Acquire::Retries=8 install -y --no-install-recommends \
-  wget curl ca-certificates gnupg python3 xvfb xauth dbus dbus-x11 \
+  wget curl ca-certificates gnupg python3 xvfb xauth dbus dbus-x11 locales desktop-file-utils \
   procps iproute2 file unzip \
   libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0 libxcb-cursor0 \
   libxcb-ewmh2 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 \
@@ -15,7 +15,11 @@ rm -f /etc/apt/sources.list.d/ascon.list /etc/apt/sources.list.d/ascon-personal.
 echo "deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main" > /etc/apt/sources.list.d/ascon-stable.list
 echo "deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main" > /etc/apt/sources.list.d/ascon-personal.list
 apt-get -o Acquire::Retries=8 update
-apt-get -o Acquire::Retries=8 install -y --no-install-recommends ascon-kompas-study-v25
+apt-get -o Acquire::Retries=8 install -y --no-install-recommends ascon-kompas-study-v25 || {
+  dpkg --configure -a
+  apt-get -f install -y --no-install-recommends
+  apt-get -o Acquire::Retries=8 install -y --no-install-recommends ascon-kompas-study-v25
+}
 
 BIN=/opt/ascon/kompas3d-v25/Bin
 test -x "$BIN/kStudy"
