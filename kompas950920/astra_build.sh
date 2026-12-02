@@ -11,8 +11,7 @@ apt-get -o Acquire::Retries=8 install -y --no-install-recommends \
   libxcb-render-util0 libxcb-util1 libxcb-xinerama0 libxkbcommon-x11-0 \
   libxcb-composite0 libxcb-shape0 libxv1 libopengl0 libglu1-mesa
 
-bash -c "$(wget -qO- https://repo.ascon.ru/scripts/ascon-stable-deb.sh)" || true
-bash -c "$(wget -qO- https://repo.ascon.ru/personal/scripts/ascon-personal-deb.sh)" || true
+rm -f /etc/apt/sources.list.d/ascon.list /etc/apt/sources.list.d/ascon-personal.list /etc/apt/sources.list.d/ascon-stable.list
 echo "deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main" > /etc/apt/sources.list.d/ascon-stable.list
 echo "deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main" > /etc/apt/sources.list.d/ascon-personal.list
 apt-get -o Acquire::Retries=8 update
