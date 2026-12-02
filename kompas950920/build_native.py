@@ -24,9 +24,13 @@ print("APPLICATION", app.GetApplicationName(True), flush=True)
 print("BUILD", app.GetBuildNumber(), flush=True)
 
 docs = app.GetDocuments()
-doc = docs.AddWithDefaultSettings(c.ksDocumentDrawing, True)
+doc = docs.Add(c.ksDocumentDrawing, True)
+print("DRAWING_CREATE_ADD", doc, flush=True)
 if doc is None:
-    raise RuntimeError("Could not create ksDocumentDrawing")
+    doc = docs.AddWithDefaultSettings(c.ksDocumentDrawing, True)
+    print("DRAWING_CREATE_DEFAULT", doc, flush=True)
+if doc is None:
+    raise RuntimeError("Could not create ksDocumentDrawing by Add or AddWithDefaultSettings")
 
 try:
     doc.SetAuthor("Качанова Полина Сергеевна")
