@@ -102,43 +102,47 @@ jobs:
             sleep 1
           done
           echo "LICENSE_WINDOW=$LIC" | tee logs/license-window.txt
-          if [ -n "$LIC" ]; then
-            xwininfo -id "$LIC" -tree > logs/license-xwininfo.txt 2>&1 || true
-            xprop -id "$LIC" > logs/license-xprop.txt 2>&1 || true
-            xwd -id "$LIC" -silent -out logs/license.xwd 2>/dev/null || true
+          test -n "$LIC"
+
+          # The v25 Study EULA has an enabled "Принимаю" button at the
+          # bottom-left of its 595x650 modal. Click that exact control,
+          # rather than sending Enter to the blocked main KOMPAS window.
+          xwininfo -id "$LIC" -tree > logs/license-xwininfo.txt 2>&1 || true
+          xprop -id "$LIC" > logs/license-xprop.txt 2>&1 || true
+          xwd -id "$LIC" -silent -out logs/license-before.xwd 2>/dev/null || true
+          xdotool windowactivate "$LIC" 2>/dev/null || true
+          xdotool mousemove --window "$LIC" 420 630
+          xdotool click 1
+
+          for i in $(seq 1 20); do
+            if ! xdotool search --onlyvisible --name 'ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ' >/dev/null 2>&1; then
+              echo EULA_ACCEPTED | tee logs/eula-status.txt
+              break
+            fi
+            sleep 1
+          done
+          if xdotool search --onlyvisible --name 'ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ' >/dev/null 2>&1; then
+            echo EULA_STILL_VISIBLE | tee logs/eula-status.txt
+            xwd -id "$LIC" -silent -out logs/license-after.xwd 2>/dev/null || true
+            exit 43
           fi
-          xwininfo -root -tree > logs/xwininfo-before.txt 2>&1 || true
-          xwd -root -silent -out logs/screen-before.xwd 2>/dev/null || true
 
           ready=0
-          for i in $(seq 1 5); do
+          for i in $(seq 1 60); do
             {
-              echo "=== ITER $i ==="
+              echo "=== POST_EULA $i ==="
               xdotool search --onlyvisible --name '.*' 2>/dev/null | while read -r w; do
                 printf '%s | ' "$w"
                 xdotool getwindowname "$w" 2>/dev/null || true
               done
             } >> logs/windows.txt || true
 
-            for w in $(xdotool search --onlyvisible --name '.*' 2>/dev/null || true); do
-              title=$(xdotool getwindowname "$w" 2>/dev/null || true)
-              case "$title" in
-                *ЛИЦЕНЗИОННОЕ*|*Лицензионн*|*лицензионн*|*LICENSE*|*License*)
-                  xdotool windowactivate "$w" 2>/dev/null || true
-                  ;;
-              esac
-            done
-
-            if [ "$i" = 25 ] || [ "$i" = 50 ]; then
-              xdotool getactivewindow key Return 2>/dev/null || true
-            fi
-
-            if timeout 4 python3 kompas950920/vnc_probe.py >>logs/api-probe.txt 2>&1; then
+            if timeout 5 python3 kompas950920/vnc_probe.py >>logs/api-probe.txt 2>&1; then
               ready=1
               break
             fi
             kill -0 "$KP" 2>/dev/null || break
-            sleep 2
+            sleep 1
           done
 
           xwininfo -root -tree > logs/xwininfo.txt 2>&1 || true
@@ -146,8 +150,9 @@ jobs:
           ss -ltnp > logs/sockets.txt || true
           tail -160 logs/study.err > logs/study-tail.txt || true
           if [ "$ready" != 1 ]; then
-            echo "LICENSE_UI_CAPTURED_NO_API" | tee logs/backend.txt
-            exit 42
+            echo "EULA_ACCEPTED_BUT_API_NOT_READY" | tee logs/backend.txt
+            xwd -root -silent -out logs/screen-api-fail.xwd 2>/dev/null || true
+            exit 44
           fi
           echo KOMPAS_STUDY_API_READY | tee logs/backend.txt
 
