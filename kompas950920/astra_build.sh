@@ -4,7 +4,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 apt-get -o Acquire::Retries=8 update
 apt-get -o Acquire::Retries=8 install -y --no-install-recommends \
-  wget curl ca-certificates gnupg python3 xvfb xauth dbus dbus-x11 locales desktop-file-utils libatomic1 \
+  wget curl ca-certificates gnupg python3 xvfb xauth dbus dbus-x11 locales desktop-file-utils libatomic1 libxss1 \
   procps iproute2 file unzip \
   libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0 libxcb-cursor0 \
   libxcb-ewmh2 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 \
