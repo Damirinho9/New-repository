@@ -11,156 +11,186 @@ permissions:
 jobs:
   build-native-cdw:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 16
     steps:
       - name: Checkout temporary branch
         uses: actions/checkout@v4
 
-      - name: Install KOMPAS Study v25 and SDK
+      - name: Install KOMPAS Study v25 and real X server backend
         shell: bash
         run: |
           set -euxo pipefail
-          sudo apt-get -o Acquire::Retries=10 update
-          sudo apt-get -o Acquire::Retries=10 install -y --no-install-recommends \
-            wget curl ca-certificates gnupg desktop-file-utils \
-            xvfb xauth dbus dbus-x11 procps iproute2 file unzip binutils \
-            clang-18 libc++-18-dev libc++abi-18-dev libunwind-18-dev \
-            libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0 libxcb-cursor0 \
-            libxcb-ewmh2 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 \
-            libxcb-render-util0 libxcb-util1 libxcb-xinerama0 libxkbcommon-x11-0 \
-            libxcb-composite0 libxcb-shape0 libxv1 libopengl0 libglu1-mesa
+          MIRROR=""
+          for m in             "https://mirror.math.princeton.edu/pub/ubuntu"             "https://mirrors.edge.kernel.org/ubuntu"             "https://ftp.osuosl.org/pub/ubuntu"             "https://archive.ubuntu.com/ubuntu"
+          do
+            if curl -LfsS --connect-timeout 5 --max-time 12 "$m/dists/noble/InRelease" -o /tmp/inrelease; then
+              MIRROR="$m"; break
+            fi
+          done
+          test -n "$MIRROR"
+          sudo tee /etc/apt/sources.list.d/ubuntu.sources >/dev/null <<EOF
+          Types: deb
+          URIs: $MIRROR
+          Suites: noble noble-updates noble-backports noble-security
+          Components: main restricted universe multiverse
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+          sudo rm -f /etc/apt/apt-mirrors.txt || true
+          sudo apt-get clean
+          sudo apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
+          sudo apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends             wget curl ca-certificates gnupg desktop-file-utils dbus dbus-x11 procps iproute2 file unzip             tigervnc-standalone-server openbox xdotool x11-utils x11-apps             libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0 libxcb-cursor0             libxcb-ewmh2 libxcb-icccm4 libxcb-keysyms1 libxcb-image0             libxcb-render-util0 libxcb-util1 libxcb-xinerama0 libxkbcommon-x11-0             libxcb-composite0 libxcb-shape0 libxv1 libopengl0 libglu1-mesa
           echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
           echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
-          sudo apt-get -o Acquire::Retries=10 update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=10 install -y --no-install-recommends \
-            ascon-kompas-study-v25 ascon-kompas-sdk-v25
+          sudo apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends             ascon-kompas-study-v25 ascon-kompas-sdk-v25
           BIN=/opt/ascon/kompas3d-v25/Bin
           test -x "$BIN/kStudy"
-          test -f "$BIN/libksAPI.so"
-          test -d /opt/ascon/kompas3d-v25/SDK/KsAPI/Include
-          dpkg -l 'ascon-kompas*' | tee installed.txt
+          test -f "$BIN/ksapi.py"
+          test -f "$BIN/constants.py"
+          test -f "$BIN/libPdf2d.so"
+          ldd "$BIN/kStudy" | tee /tmp/kstudy-ldd.txt
+          ! grep -q 'not found' /tmp/kstudy-ldd.txt
 
-      - name: Decode vector geometry
+      - name: Start Study on TigerVNC X server and wait for licensed API
         shell: bash
+        timeout-minutes: 5
         run: |
           set -euxo pipefail
-          mkdir -p out logs
-          base64 -d kompas950920/geometry.json.gz.b64 | gzip -dc > /tmp/geometry.json
-          python3 - <<'PY'
-          import json
-          g=json.load(open('/tmp/geometry.json',encoding='utf-8'))
-          with open('/tmp/950920_geom.tsv','w',encoding='ascii',newline='\n') as f:
-              for x1,y1,x2,y2,sty in g['lines']:
-                  f.write(f"L\t{x1:.12g}\t{y1:.12g}\t{x2:.12g}\t{y2:.12g}\t{sty}\n")
-              for x,y,r in g['circles']:
-                  f.write(f"C\t{x:.12g}\t{y:.12g}\t{r:.12g}\n")
-              for x,y,r in g['fills']:
-                  f.write(f"F\t{x:.12g}\t{y:.12g}\t{r:.12g}\n")
-              for x,y,s,h,a,ang in g['texts']:
-                  hx=s.encode('utf-8').hex()
-                  f.write(f"T\t{x:.12g}\t{y:.12g}\t{h:.12g}\t{int(a)}\t{ang:.12g}\t{hx}\n")
-          print({k:len(v) for k,v in g.items()})
-          PY
-          test -s /tmp/950920_geom.tsv
-
-      - name: Compile in-process Study writer
-        shell: bash
-        run: |
-          set -euxo pipefail
+          mkdir -p out logs "$RUNNER_TEMP/xdg" "$RUNNER_TEMP/home"
+          chmod 700 "$RUNNER_TEMP/xdg"
           BIN=/opt/ascon/kompas3d-v25/Bin
-          INC=/opt/ascon/kompas3d-v25/SDK/KsAPI/Include
-          /usr/bin/clang++-18 -std=c++20 -stdlib=libc++ -O2 -fPIC -shared -pthread \
-            -I"$INC" kompas950920/study_writer.cpp \
-            -L"$BIN" -Wl,-rpath,"$BIN" -lksAPI -lc++abi \
-            -o /tmp/950920_writer.so
-          /usr/bin/clang++-18 -std=c++20 -O2 -fPIC -shared -pthread \
-            kompas950920/study_bootstrap.cpp -ldl -o /tmp/950920_bootstrap.so
-          ldd /tmp/950920_writer.so | tee logs/writer-ldd.txt
-          ! grep -q 'not found' logs/writer-ldd.txt
-
-      - name: Let KOMPAS Study create and validate native CDW
-        shell: bash
-        timeout-minutes: 7
-        run: |
-          set -euxo pipefail
-          BIN=/opt/ascon/kompas3d-v25/Bin
-          export HOME="$RUNNER_TEMP/study-home"
+          export HOME="$RUNNER_TEMP/home"
           export XDG_CONFIG_HOME="$HOME/.config"
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
-          mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D Study/25" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D/25"
-          chmod 700 "$XDG_RUNTIME_DIR"
+          export PYTHONPATH="$BIN"
+          export PYTHONIOENCODING=utf-8
+          unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy || true
+          mkdir -p "$XDG_CONFIG_HOME/ascon/KOMPAS-3D Study/25" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D/25"
           RES=$(find "$BIN" -type f -name QtResources.bin -print -quit || true)
           if [ -n "$RES" ]; then
             cp -f "$RES" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D Study/25/QtResources.bin" || true
             cp -f "$RES" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D/25/QtResources.bin" || true
           fi
-          rm -f /tmp/950920_writer.log /tmp/950920_bootstrap.log /tmp/950920_bootstrap_once.lock /tmp/950920_Схема_исправлено.cdw
-          unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
-          sudo mkdir -p /tmp/.X11-unix
-          sudo chmod 1777 /tmp/.X11-unix
-          Xvfb :119 -screen 0 1920x1080x24 -ac +extension GLX +render -noreset >logs/xvfb.out 2>logs/xvfb.err &
-          XV=$!
-          trap 'kill "$XV" 2>/dev/null || true' EXIT
-          sleep 2
-          test -S /tmp/.X11-unix/X119
-          export DISPLAY=:119 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1
-          export LD_LIBRARY_PATH="$BIN"
-          SAMPLE=$(find /opt/ascon/kompas3d-v25 -type f -iname '*.cdw' -print -quit 2>/dev/null || true)
-          echo "BOOTSTRAP_SAMPLE=$SAMPLE" | tee logs/sample.txt
-          test -n "$SAMPLE"
-          setsid dbus-run-session -- env \
-            HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" \
-            DISPLAY=:119 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
-            LD_LIBRARY_PATH="$BIN" LD_PRELOAD=/tmp/950920_bootstrap.so \
-            "$BIN/kStudy" "$SAMPLE" >logs/study.out 2>logs/study.err &
-          KP=$!
-          echo "$KP" > logs/study.pid
-          ok=0
-          for i in $(seq 1 420); do
-            sleep 1
-            if grep -q '^RESULT=PASS_NATIVE_950920_CDW$' /tmp/950920_writer.log 2>/dev/null; then ok=1; break; fi
-            if grep -q '^WRITER_FATAL$' /tmp/950920_bootstrap.log 2>/dev/null; then break; fi
-            if grep -q '^WRITER_RETRY_LIMIT$' /tmp/950920_bootstrap.log 2>/dev/null; then break; fi
-            kill -0 "$KP" 2>/dev/null || break
-          done
-          cp /tmp/950920_writer.log logs/writer.log 2>/dev/null || true
-          cp /tmp/950920_bootstrap.log logs/bootstrap.log 2>/dev/null || true
-          cat logs/writer.log || true
-          cat logs/bootstrap.log || true
-          tail -120 logs/study.err || true
-          kill -TERM -- "-$KP" 2>/dev/null || true
-          wait "$KP" 2>/dev/null || true
-          test "$ok" = 1
-          test -s /tmp/950920_Схема_исправлено.cdw
-          cp /tmp/950920_Схема_исправлено.cdw out/950920_Схема_исправлено.cdw
 
-      - name: Inspect native CDW container
+          Xtigervnc :99 -geometry 1920x1080 -depth 24 -SecurityTypes None -localhost yes -rfbport 5999             >logs/xvnc.out 2>logs/xvnc.err &
+          XV=$!
+          trap 'kill "$KP" 2>/dev/null || true; kill "$OB" 2>/dev/null || true; kill "$XV" 2>/dev/null || true' EXIT
+          sleep 3
+          export DISPLAY=:99 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 LD_LIBRARY_PATH="$BIN"
+          openbox >logs/openbox.out 2>logs/openbox.err &
+          OB=$!
+          sleep 2
+
+          dbus-run-session -- env             HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"             DISPLAY=:99 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 LD_LIBRARY_PATH="$BIN"             "$BIN/kStudy" -automation >logs/study.out 2>logs/study.err &
+          WR=$!
+          sleep 2
+          KP=$(pgrep -x kStudy | head -1 || true)
+          test -n "$KP"
+          echo "$KP" > logs/kstudy.pid
+
+          ready=0
+          for i in $(seq 1 100); do
+            {
+              echo "=== ITER $i ==="
+              xdotool search --onlyvisible --name '.*' 2>/dev/null | while read -r w; do
+                printf '%s | ' "$w"; xdotool getwindowname "$w" 2>/dev/null || true
+              done
+            } >> logs/windows.txt || true
+
+            # A first-run/licence window can block API startup. Activate only such windows.
+            for w in $(xdotool search --onlyvisible --name '.*' 2>/dev/null || true); do
+              title=$(xdotool getwindowname "$w" 2>/dev/null || true)
+              case "$title" in
+                *Лиценз*|*лиценз*|*License*|*license*|*Учебн*|*Study*)
+                  xdotool windowactivate --sync "$w" 2>/dev/null || true
+                  xdotool key --window "$w" Return 2>/dev/null || true
+                  ;;
+              esac
+            done
+
+            if [ "$i" = 25 ] || [ "$i" = 50 ]; then
+              xdotool getactivewindow key Return 2>/dev/null || true
+            fi
+
+            if timeout 4 python3 - <<'PY' >> logs/api-probe.txt 2>&1
+import sys
+sys.path.insert(0,"/opt/ascon/kompas3d-v25/Bin")
+import ksapi
+from constants import constants as c
+app=ksapi.GetKompas()
+if app is None:
+    raise SystemExit(2)
+lm=app.GetApplicationLicenseManager()
+active=bool(lm and lm.IsKompasModuleActive(c.ksKompasModule2D))
+print("APP",app.GetApplicationName(True),"BUILD",app.GetBuildNumber(),"LICENSE2D",int(active),flush=True)
+docs=app.GetDocuments()
+probe=docs.AddWithDefaultSettings(c.ksDocumentDrawing,False)
+print("PROBE",probe,flush=True)
+if probe is None:
+    raise SystemExit(3)
+print("PROBE_TYPE",probe.GetDocumentType(),flush=True)
+probe.Close(c.kdDoNotSaveChanges)
+PY
+            then
+              ready=1
+              break
+            fi
+            kill -0 "$KP" 2>/dev/null || break
+            sleep 2
+          done
+
+          xwininfo -root -tree > logs/xwininfo.txt 2>&1 || true
+          DISPLAY=:99 xwd -root -silent -out logs/screen.xwd 2>/dev/null || true
+          ss -ltnp > logs/sockets.txt || true
+          tail -160 logs/study.err > logs/study-tail.txt || true
+          test "$ready" = 1
+          echo "KOMPAS_STUDY_API_READY" | tee logs/backend.txt
+
+          python3 kompas950920/build_native.py | tee logs/native-build.txt
+          test -s out/950920_Схема_исправлено.cdw
+          grep -q "NATIVE_CDW_OK" logs/native-build.txt
+          grep -q "REOPEN_TYPE" logs/native-build.txt
+
+          python3 - <<'PY' | tee logs/pdf-export.txt
+import os,sys
+sys.path.insert(0,"/opt/ascon/kompas3d-v25/Bin")
+import ksapi
+app=ksapi.GetKompas()
+if app is None: raise SystemExit("KOMPAS API unavailable")
+src=os.path.abspath("out/950920_Схема_исправлено.cdw")
+dst=os.path.abspath("out/950920_Схема_из_CDW.pdf")
+conv=app.GetConverterByPath("/opt/ascon/kompas3d-v25/Bin/libPdf2d.so")
+print("PDF_CONVERTER",conv)
+if conv is None: raise SystemExit("Pdf2d converter unavailable")
+if os.path.exists(dst): os.remove(dst)
+r=conv.Convert(src,dst,0,False)
+print("PDF_RESULT",r,"SIZE",os.path.getsize(dst) if os.path.exists(dst) else 0)
+if not os.path.exists(dst) or os.path.getsize(dst)<1000: raise SystemExit("PDF export failed")
+PY
+
+      - name: Validate native CDW container
         shell: bash
         run: |
           set -euxo pipefail
           file out/950920_Схема_исправлено.cdw | tee logs/file.txt
           sha256sum out/950920_Схема_исправлено.cdw | tee logs/SHA256.txt
           python3 - <<'PY' | tee logs/container-check.txt
-          import zipfile, pathlib
-          p=pathlib.Path('out/950920_Схема_исправлено.cdw')
-          print('SIZE=',p.stat().st_size)
-          print('ZIP=',zipfile.is_zipfile(p))
-          if not zipfile.is_zipfile(p):
-              raise SystemExit('CDW is not a modern KOMPAS container')
-          with zipfile.ZipFile(p) as z:
-              print('TESTZIP=',z.testzip())
-              if z.testzip() is not None: raise SystemExit('CRC failure')
-              names=z.namelist(); print('MEMBERS=',names[:80])
-              blob=b''
-              for n in names:
-                  try:
-                      if z.getinfo(n).file_size < 3_000_000:
-                          blob += z.read(n)
-                  except Exception: pass
-              for bad in [b'Bolted plate', b'turovnikoff', b'CDW compatible writer']:
-                  print('FORBIDDEN',bad, bad in blob)
-                  if bad in blob: raise SystemExit('foreign sample marker')
-          PY
+import zipfile,pathlib
+p=pathlib.Path("out/950920_Схема_исправлено.cdw")
+print("SIZE",p.stat().st_size)
+if not zipfile.is_zipfile(p): raise SystemExit("not modern KOMPAS container")
+with zipfile.ZipFile(p) as z:
+    bad=z.testzip(); print("TESTZIP",bad)
+    if bad is not None: raise SystemExit("CRC failure")
+    blob=b""
+    for n in z.namelist():
+        try:
+            if z.getinfo(n).file_size<3000000: blob+=z.read(n)
+        except Exception: pass
+    for marker in [b"Bolted plate",b"turovnikoff",b"CDW compatible writer"]:
+        print("FORBIDDEN",marker,marker in blob)
+        if marker in blob: raise SystemExit("foreign sample marker")
+PY
 
       - name: Upload native CDW and diagnostics
         if: always()
