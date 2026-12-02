@@ -1,13 +1,11 @@
 import zipfile, pathlib
-p = pathlib.Path("/workspace/out/950920_Схема_исправлено.cdw")
-print("SIZE=", p.stat().st_size)
-print("ZIP=", zipfile.is_zipfile(p))
+p = pathlib.Path("out/950920_Схема_исправлено.cdw")
+print("SIZE", p.stat().st_size)
 if not zipfile.is_zipfile(p):
-    raise SystemExit("Not modern KOMPAS container")
-
+    raise SystemExit("not modern KOMPAS container")
 with zipfile.ZipFile(p) as z:
     bad = z.testzip()
-    print("TESTZIP=", bad)
+    print("TESTZIP", bad)
     if bad is not None:
         raise SystemExit("CRC failure")
     blob = b""
