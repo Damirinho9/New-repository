@@ -39,7 +39,7 @@ static void runmaybe(){
   else if(rc==1){g_done=true;logb("WRITER_FATAL");}
   else{
     ++g_attempts;
-    if(g_attempts>=120){g_done=true;logb("WRITER_RETRY_LIMIT");}
+    if(g_attempts>=180){g_done=true;logb("WRITER_RETRY_LIMIT");}
     else{g_next=nowts();long long m=ms(g_next)+1500;g_next.tv_sec=m/1000;g_next.tv_nsec=(m%1000)*1000000LL;}
   }
   g_busy=false;
