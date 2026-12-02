@@ -4,7 +4,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 apt-get -o Acquire::Retries=8 update
 apt-get -o Acquire::Retries=8 install -y --no-install-recommends \
-  wget curl ca-certificates gnupg python3 xvfb xauth dbus dbus-x11 locales desktop-file-utils \
+  wget curl ca-certificates gnupg python3 xvfb xauth dbus dbus-x11 locales desktop-file-utils libatomic1 \
   procps iproute2 file unzip \
   libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0 libxcb-cursor0 \
   libxcb-ewmh2 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 \
@@ -25,6 +25,11 @@ BIN=/opt/ascon/kompas3d-v25/Bin
 test -x "$BIN/kStudy"
 test -f "$BIN/ksapi.py"
 test -f "$BIN/constants.py"
+ldd "$BIN/kStudy" | tee /workspace/logs/kstudy-ldd.txt
+if grep -q "not found" /workspace/logs/kstudy-ldd.txt; then
+  grep "not found" /workspace/logs/kstudy-ldd.txt
+  exit 12
+fi
 
 mkdir -p /tmp/xdg "$HOME/.config/ascon/KOMPAS-3D Study/25" "$HOME/.config/ascon/KOMPAS-3D/25" /workspace/out /workspace/logs
 chmod 700 /tmp/xdg
