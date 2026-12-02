@@ -33,18 +33,28 @@ static std::vector<std::string> split(const std::string&s,char d='\t'){
   return v;
 }
 static bool ready2d(const IKompasDocumentPtr& doc, IKompasDocument2DPtr& d2, IViewPtr& view, IDrawingContainerPtr& dc){
-  if(!doc) return false;
+  if(!doc){ logx("CTX_NO_DOC"); return false; }
   d2=doc;
-  if(!d2) return false;
-  auto vm=d2->GetViewsAndLayersManager(); if(!vm) return false;
-  auto views=vm->GetViews(); if(!views) return false;
-  view=views->GetActiveView(); if(!view) return false;
-  view->SetVisible(true); view->SetCurrent(true); view->Update();
-  dc=view; if(!dc) return false;
-  auto lines=dc->GetLineSegments(); if(!lines) return false;
-  auto p=lines->Add(); if(!p) return false;
+  if(!d2){ logx("CTX_NO_DOC2D"); return false; }
+  auto vm=d2->GetViewsAndLayersManager(); if(!vm){ logx("CTX_NO_VIEWS_MANAGER"); return false; }
+  auto views=vm->GetViews(); if(!views){ logx("CTX_NO_VIEWS"); return false; }
+  int vc=0; try{ vc=views->GetCount(); }catch(...){}
+  logx("CTX_VIEW_COUNT="+std::to_string(vc));
+  view=views->GetActiveView();
+  if(!view && vc>0){
+    try{ view=views->GetItem(0); }catch(...){}
+  }
+  if(!view){ logx("CTX_NO_VIEW"); return false; }
+  try{ view->SetVisible(true); }catch(...){}
+  try{ view->SetCurrent(true); }catch(...){}
+  try{ view->Update(); }catch(...){}
+  dc=view; if(!dc){ logx("CTX_NO_DRAWING_CONTAINER"); return false; }
+  auto lines=dc->GetLineSegments(); if(!lines){ logx("CTX_NO_LINES_COLLECTION"); return false; }
+  auto p=lines->Add(); if(!p){ logx("CTX_TEST_LINE_ADD_FAILED"); return false; }
   p->SetX1(-1000);p->SetY1(-1000);p->SetX2(-999);p->SetY2(-1000);p->SetStyle(ksCSConstruction);
-  bool ok=p->Update(); p->Delete();
+  bool ok=p->Update();
+  if(ok){ try{ p->Delete(); }catch(...){} }
+  logx(std::string("CTX_TEST_LINE_UPDATE=")+(ok?"1":"0"));
   return ok;
 }
 
@@ -71,11 +81,19 @@ int run_950920_writer(){
     auto docs=app.GetDocuments();
     if(!docs){ logx("DOCUMENTS_PENDING"); return g_attempts<180?3:1; }
     if(!g_doc){
-      g_doc=docs->AddWithDefaultSettings(ksDocumentDrawing,true);
-      logx(std::string("ADD_DEFAULT_DRAWING=")+(g_doc?"1":"0"));
+      g_doc=docs->AddWithDefaultSettings(ksDocumentDrawing,false);
+      logx(std::string("ADD_DEFAULT_DRAWING_HIDDEN=")+(g_doc?"1":"0"));
+      if(!g_doc){
+        g_doc=docs->AddWithDefaultSettings(ksDocumentDrawing,true);
+        logx(std::string("ADD_DEFAULT_DRAWING_VISIBLE=")+(g_doc?"1":"0"));
+      }
+      if(!g_doc){
+        g_doc=docs->Add(ksDocumentDrawing,false);
+        logx(std::string("ADD_DRAWING_HIDDEN=")+(g_doc?"1":"0"));
+      }
       if(!g_doc){
         g_doc=docs->Add(ksDocumentDrawing,true);
-        logx(std::string("ADD_DRAWING=")+(g_doc?"1":"0"));
+        logx(std::string("ADD_DRAWING_VISIBLE=")+(g_doc?"1":"0"));
       }
       if(!g_doc) return g_attempts<180?3:1;
     }
