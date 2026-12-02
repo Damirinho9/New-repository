@@ -95,8 +95,23 @@ jobs:
           test -n "$KP"
           echo "$KP" > logs/kstudy.pid
 
+          LIC=""
+          for i in $(seq 1 30); do
+            LIC=$(xdotool search --onlyvisible --name 'ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ' 2>/dev/null | head -1 || true)
+            [ -n "$LIC" ] && break
+            sleep 1
+          done
+          echo "LICENSE_WINDOW=$LIC" | tee logs/license-window.txt
+          if [ -n "$LIC" ]; then
+            xwininfo -id "$LIC" -tree > logs/license-xwininfo.txt 2>&1 || true
+            xprop -id "$LIC" > logs/license-xprop.txt 2>&1 || true
+            xwd -id "$LIC" -silent -out logs/license.xwd 2>/dev/null || true
+          fi
+          xwininfo -root -tree > logs/xwininfo-before.txt 2>&1 || true
+          xwd -root -silent -out logs/screen-before.xwd 2>/dev/null || true
+
           ready=0
-          for i in $(seq 1 100); do
+          for i in $(seq 1 5); do
             {
               echo "=== ITER $i ==="
               xdotool search --onlyvisible --name '.*' 2>/dev/null | while read -r w; do
@@ -108,9 +123,8 @@ jobs:
             for w in $(xdotool search --onlyvisible --name '.*' 2>/dev/null || true); do
               title=$(xdotool getwindowname "$w" 2>/dev/null || true)
               case "$title" in
-                *Лиценз*|*лиценз*|*License*|*license*|*Учебн*|*Study*)
-                  xdotool windowactivate --sync "$w" 2>/dev/null || true
-                  xdotool key --window "$w" Return 2>/dev/null || true
+                *ЛИЦЕНЗИОННОЕ*|*Лицензионн*|*лицензионн*|*LICENSE*|*License*)
+                  xdotool windowactivate "$w" 2>/dev/null || true
                   ;;
               esac
             done
@@ -131,7 +145,10 @@ jobs:
           xwd -root -silent -out logs/screen.xwd 2>/dev/null || true
           ss -ltnp > logs/sockets.txt || true
           tail -160 logs/study.err > logs/study-tail.txt || true
-          test "$ready" = 1
+          if [ "$ready" != 1 ]; then
+            echo "LICENSE_UI_CAPTURED_NO_API" | tee logs/backend.txt
+            exit 42
+          fi
           echo KOMPAS_STUDY_API_READY | tee logs/backend.txt
 
           python3 kompas950920/build_native.py | tee logs/native-build.txt
