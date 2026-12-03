@@ -22,15 +22,36 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends wget curl ca-certificates gnupg dbus dbus-x11 procps iproute2 file unzip tigervnc-standalone-server openbox xdotool x11-utils libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0 libxcb-cursor0 libxcb-ewmh2 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-util1 libxcb-xinerama0 libxkbcommon-x11-0 libxcb-composite0 libxcb-shape0 libxv1 libopengl0 libglu1-mesa
-          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
-          sudo bash /tmp/ascon.sh || true
+          MIRROR=""
+          for m in "https://mirror.math.princeton.edu/pub/ubuntu" "https://mirrors.edge.kernel.org/ubuntu" "https://ftp.osuosl.org/pub/ubuntu" "https://archive.ubuntu.com/ubuntu"; do
+            if curl -LfsS --connect-timeout 5 --max-time 12 "$m/dists/noble/InRelease" -o /tmp/inrelease; then
+              MIRROR="$m"
+              break
+            fi
+          done
+          test -n "$MIRROR"
+          sudo tee /etc/apt/sources.list.d/ubuntu.sources >/dev/null <<EOF
+          Types: deb
+          URIs: $MIRROR
+          Suites: noble noble-updates noble-backports noble-security
+          Components: main restricted universe multiverse
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+          sudo rm -f /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/ascon*.list || true
+          sudo apt-get clean
+          sudo apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
+          sudo apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends wget curl ca-certificates gnupg desktop-file-utils dbus dbus-x11 procps iproute2 file unzip tigervnc-standalone-server openbox xdotool x11-utils x11-apps libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0 libxcb-cursor0 libxcb-ewmh2 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-util1 libxcb-xinerama0 libxkbcommon-x11-0 libxcb-composite0 libxcb-shape0 libxv1 libopengl0 libglu1-mesa
           echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
           echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ascon-kompas-study-v25 ascon-kompas-sdk-v25 ascon-kompas3d-v25
-          test -f /opt/ascon/kompas3d-v25/Bin/ksapi.py
+          sudo apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends ascon-kompas-study-v25 ascon-kompas-sdk-v25 ascon-kompas3d-v25
+          BIN=/opt/ascon/kompas3d-v25/Bin
+          test -x "$BIN/kStudy"
+          test -f "$BIN/ksapi.py"
+          test -f "$BIN/constants.py"
+          test -f "$BIN/constants3d.py"
+          ldd "$BIN/kStudy" | tee /tmp/kstudy-ldd.txt
+          ! grep -q 'not found' /tmp/kstudy-ldd.txt
 
       - name: Start Study, accept EULA, connect API, build native M3D/A3D
         shell: bash
