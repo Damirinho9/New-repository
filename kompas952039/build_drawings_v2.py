@@ -192,8 +192,16 @@ def draw_assembly(app):
     v=SV(dc,sc,240,70,0.5); H=865.0; v.line(-360,0,360,0); v.line(360,0,360,H); v.line(360,H,-360,H); v.line(-360,H,-360,0); v.line(-360,820,360,820,c.ksCSThin)
     xs=[-205,-125,-60,150,215,285]; rs=[22.5,27.5,75,27.5,22.5]
     for i,r in enumerate(rs):
-        x0,x1=xs[i],xs[i+1]; v.line(x0,150+r,x1,150+r); v.line(x0,150-r,x1,150-r); v.line(x1,150-r,x1,150+r)
-        if i==0: v.line(x0,150-r,x0,150+r)
+        x0,x1=xs[i],xs[i+1]
+        v.line(x0,150+r,x1,150+r); v.line(x0,150-r,x1,150-r)
+        if i==0:
+            v.line(x0,150-r,x0,150+r)
+        if i+1 < len(rs):
+            rn=rs[i+1]
+            v.line(x1,150+r,x1,150+rn)
+            v.line(x1,150-r,x1,150-rn)
+        else:
+            v.line(x1,150-r,x1,150+r)
     v.line(-225,150,305,150,c.ksCSAxial); v.circ(0,493.75,293.75); v.circ(0,493.75,95); v.circ(0,493.75,50); v.line(-315,493.75,315,493.75,c.ksCSAxial); v.line(0,180,0,807,c.ksCSAxial)
     for xx in (-95,185): v.line(xx-15.75,90,xx+15.75,90); v.line(xx+15.75,90,xx+15.75,210); v.line(xx+15.75,210,xx-15.75,210); v.line(xx-15.75,210,xx-15.75,90)
     v.line(-300,-50,-222,-50); v.line(-222,-50,-222,350); v.line(-222,350,-300,350); v.line(-300,350,-300,-50)
