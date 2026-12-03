@@ -1,0 +1,112 @@
+name: KOMPAS 952039 native 3D smoke
+
+on:
+  push:
+    branches: [kompas-952039-native]
+    paths:
+      - 'kompas952039/**'
+      - '.github/workflows/kompas-952039-native.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install KOMPAS Study v25 + SDK
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends wget curl ca-certificates gnupg dbus dbus-x11 procps iproute2 file unzip tigervnc-standalone-server openbox xdotool x11-utils libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0 libxcb-cursor0 libxcb-ewmh2 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-util1 libxcb-xinerama0 libxkbcommon-x11-0 libxcb-composite0 libxcb-shape0 libxv1 libopengl0 libglu1-mesa
+          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
+          sudo bash /tmp/ascon.sh || true
+          echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
+          echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ascon-kompas-study-v25 ascon-kompas-sdk-v25 ascon-kompas3d-v25
+          test -f /opt/ascon/kompas3d-v25/Bin/ksapi.py
+
+      - name: Start Study, accept EULA, connect API, build native M3D/A3D
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p logs native952039_smoke "$RUNNER_TEMP/xdg" "$RUNNER_TEMP/home"
+          chmod 700 "$RUNNER_TEMP/xdg"
+          BIN=/opt/ascon/kompas3d-v25/Bin
+          export HOME="$RUNNER_TEMP/home"
+          export XDG_CONFIG_HOME="$HOME/.config"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          export PYTHONPATH="$BIN"
+          export PYTHONIOENCODING=utf-8
+          export QT_QPA_PLATFORM=xcb
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export LD_LIBRARY_PATH="$BIN"
+          unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy || true
+
+          mkdir -p "$XDG_CONFIG_HOME/ascon/KOMPAS-3D Study/25" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D/25"
+          RES=$(find "$BIN" -type f -name QtResources.bin -print -quit || true)
+          if [ -n "$RES" ]; then
+            cp -f "$RES" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D Study/25/QtResources.bin" || true
+            cp -f "$RES" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D/25/QtResources.bin" || true
+          fi
+
+          Xtigervnc :99 -geometry 1920x1080 -depth 24 -SecurityTypes None -localhost yes -rfbport 5999 >logs/xvnc.out 2>logs/xvnc.err &
+          XV=$!
+          sleep 3
+          export DISPLAY=:99
+          openbox >logs/openbox.out 2>logs/openbox.err &
+          OB=$!
+          sleep 2
+          dbus-run-session -- env HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" DISPLAY=:99 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 LD_LIBRARY_PATH="$BIN" "$BIN/kStudy" -automation >logs/study.out 2>logs/study.err &
+          sleep 3
+          KP=$(pgrep -x kStudy | head -1 || true)
+          test -n "$KP"
+          trap 'kill "$KP" "$OB" "$XV" 2>/dev/null || true' EXIT
+
+          LIC=""
+          for i in $(seq 1 35); do
+            LIC=$(xdotool search --onlyvisible --name 'ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ' 2>/dev/null | head -1 || true)
+            [ -n "$LIC" ] && break
+            sleep 1
+          done
+          if [ -n "$LIC" ]; then
+            xdotool windowactivate "$LIC" 2>/dev/null || true
+            xdotool mousemove --window "$LIC" 420 630
+            xdotool click 1
+            sleep 4
+          fi
+
+          ready=0
+          for i in $(seq 1 60); do
+            if timeout 5 python3 - <<'PY' >>logs/api-probe.txt 2>&1
+import ksapi
+a=ksapi.GetKompas()
+assert a is not None
+print(a.GetApplicationName(True), a.GetBuildNumber())
+PY
+            then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+
+          python3 -u kompas952039/native_smoke.py | tee logs/native-smoke.txt
+          grep -q 'RESULT=NATIVE_M3D_A3D_SMOKE_PASS' logs/native-smoke.txt
+          test -s native952039_smoke/952039_smoke_part.m3d
+          test -s native952039_smoke/952039_smoke_assembly.a3d
+          unzip -t native952039_smoke/952039_smoke_part.m3d
+          unzip -t native952039_smoke/952039_smoke_assembly.a3d
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 952039-native-3d-smoke
+          path: |
+            native952039_smoke/
+            logs/
+          if-no-files-found: warn
