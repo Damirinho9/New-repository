@@ -192,6 +192,19 @@ def drawing(app,model,name,fmt,title,designation,scale):
     d2=req(ksapi.IKompasDocument2D(doc),"I2D")
     views=req(d2.GetViewsAndLayersManager().GetViews(),"views")
     req(views.AddStandartViews(str(Path(model).resolve()),"Спереди",[1,3,5,7],110.0,140.0,float(scale),45.0,55.0),"standard views")
+    log("VIEW_COUNT",name,views.GetCount())
+    for i in range(views.GetCount()):
+        try:
+            v=views.GetItem(i)
+            log("VIEW_INFO",name,i,
+                "name",getattr(v,"GetName",lambda:"?")(),
+                "num",getattr(v,"GetNumber",lambda:-1)(),
+                "scale",getattr(v,"GetScale",lambda:-1)(),
+                "x",getattr(v,"GetX",lambda:-1)(),
+                "y",getattr(v,"GetY",lambda:-1)(),
+                "methods",",".join([m for m in dir(v) if m.startswith("Get") or m.startswith("Set")][:80]))
+        except Exception as e:
+            log("VIEW_INFO_ERR",name,i,repr(e))
     req(d2.RebuildDocument(),"drawing rebuild")
     out=ROOT/name
     save(doc,out); close(doc)
