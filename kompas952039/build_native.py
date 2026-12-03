@@ -63,20 +63,16 @@ def revolve_axis(model,part,pts,name,axis_const,toroid=False):
     return op
 
 def profile_x(segs):
-    pts=[(segs[0][0],0.0),(segs[0][0],segs[0][2])]
-    for i,(x0,x1,r) in enumerate(segs):
-        if i>0 and r!=segs[i-1][2]: pts.append((x0,r))
-        pts.append((x1,r))
-        if i+1<len(segs) and segs[i+1][2]!=r: pts.append((x1,segs[i+1][2]))
+    pts=[(segs[0][0],0.0),(segs[0][0],segs[0][2]),(segs[0][1],segs[0][2])]
+    for x0,x1,r in segs[1:]:
+        pts.append((x0,r)); pts.append((x1,r))
     pts.append((segs[-1][1],0.0))
     return pts
 
 def profile_y(segs):
-    pts=[(0.0,segs[0][0]),(segs[0][2],segs[0][0])]
-    for i,(y0,y1,r) in enumerate(segs):
-        if i>0 and r!=segs[i-1][2]: pts.append((r,y0))
-        pts.append((r,y1))
-        if i+1<len(segs) and segs[i+1][2]!=r: pts.append((segs[i+1][2],y1))
+    pts=[(0.0,segs[0][0]),(segs[0][2],segs[0][0]),(segs[0][2],segs[0][1])]
+    for y0,y1,r in segs[1:]:
+        pts.append((r,y0)); pts.append((r,y1))
     pts.append((0.0,segs[-1][1]))
     return pts
 
