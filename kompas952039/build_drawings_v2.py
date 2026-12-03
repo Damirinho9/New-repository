@@ -47,7 +47,7 @@ def add_view(views, name, x, y, scale):
     raw = views.Add(vt)
     if raw is None:
         raw = views.Add(0)
-    v = req(raw, f"create view {name}")
+    v = req(ksapi.IView(raw), f"create view {name}")
     v.SetName(name)
     v.SetScale(float(scale))
     v.SetX(float(x))
