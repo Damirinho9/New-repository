@@ -238,9 +238,10 @@ def build_input_shaft(app):
       (-20,90,24.0),(90,135,22.5),(135,140,21.0),(140,220,20.0)
     ]
     lib.revolve_axis(m,p,profile_x(segs),"Ступенчатый вал с фасками",c3d.o3d_axisOX,False)
-    ok1=cut_keyway(m,p,"X",-95,70,25.0,14.0,4.5,"Шпоночный паз шестерни")
+    # По расчету шпоночного соединения шестерни нет; паз выполняется только под полумуфту.
     ok2=cut_keyway(m,p,"X",-348,60,22.5,14.0,4.0,"Шпоночный паз полумуфты")
-    FEATURES["input_shaft_keyways"]=bool(ok1 and ok2)
+    FEATURES["input_coupling_keyway"]=bool(ok2)
+    FEATURES["pinion_shaft_keyway"]=False
     return finish(doc,"input_shaft_detailed",ROOT/"951563_Быстроходный_вал.m3d")
 
 def build_output_shaft(app):
@@ -568,6 +569,13 @@ def annotate_part_drawing(doc,kind):
           "Неуказанные фаски 1,5x45°"
         ]
         pseudo_dim_h(dc,45,190,55,"Ø109,7",80,80); pseudo_dim_v(dc,215,80,195,"b=60",190,190)
+        # Условное осевое сечение А-А, дополняющее ассоциативный главный вид.
+        circle2d(dc,150,205,28,c.ksCSNormal)
+        circle2d(dc,150,205,12.5,c.ksCSNormal)
+        seg(dc,116,205,184,205,c.ksCSAxial)
+        seg(dc,150,171,150,239,c.ksCSAxial)
+        add_text(dc,137,242,"Сечение А-А",3.8)
+        add_text(dc,160,212,"Ø50 H7",3.5)
     elif kind=="shaft":
         notes=[
           "Вал тихоходный. Материал: Сталь 45",
