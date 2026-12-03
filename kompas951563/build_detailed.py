@@ -745,6 +745,9 @@ def verify_reopen(app,files,expected_components=None):
                 sp=ksapi.ISpecificationDocument(d)
                 rebuild_result=sp.RebuildDocument()
                 rec["rebuild_result"]=bool(rebuild_result)
+                crossed=sp.IsCrossed()
+                rec["is_crossed"]=bool(crossed)
+                req(not crossed,f"{p.name}: specification is marked as requiring rebuild")
                 desc=sp.GetSpecificationDescriptions().GetActive()
                 rows=desc.GetBaseObjects().GetCount()
                 req(rows>=15,f"{p.name}: too few spec rows {rows}")
@@ -824,9 +827,9 @@ def main():
     assy=build_assembly(app,components)
 
     drawings=[
-      drawing(app,assy,"951563_Редуктор_СБ_A1.cdw",c.ksFormatA1,"Редуктор конический. Сборочный чертеж","КР.ПМ.31-44.СБ",0.22,"assembly",[1,4]),
+      drawing(app,assy,"951563_Редуктор_СБ_A1.cdw",c.ksFormatA1,"Редуктор конический. Сборочный чертеж","КР.ПМ.31-44.СБ",0.32,"assembly",[1,4]),
       drawing(app,wheel,"951563_Колесо_коническое_A3.cdw",c.ksFormatA3,"Колесо коническое z80, m=5","КР.ПМ.31-44.05",0.22,"wheel",[1,4]),
-      drawing(app,pinion,"951563_Шестерня_коническая_A3.cdw",c.ksFormatA3,"Шестерня коническая z20, m=5","КР.ПМ.31-44.04",0.45,"pinion",[1,4]),
+      drawing(app,pinion,"951563_Шестерня_коническая_A3.cdw",c.ksFormatA3,"Шестерня коническая z20, m=5","КР.ПМ.31-44.04",0.45,"pinion",[1,16]),
       drawing(app,output_shaft,"951563_Вал_A3.cdw",c.ksFormatA3,"Вал тихоходный","КР.ПМ.31-44.06",0.28,"shaft",[1,4]),
       drawing(app,sprocket,"951563_Звездочка_A3.cdw",c.ksFormatA3,"Звездочка ведущая двухрядная z20","КР.ПМ.31-44.07",0.45,"sprocket",[1,4]),
       drawing(app,cover,"951563_Крышка_A3.cdw",c.ksFormatA3,"Крышка подшипника","КР.ПМ.31-44.08",0.55,"cover",[1,4])
