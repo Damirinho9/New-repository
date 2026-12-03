@@ -1,4 +1,4 @@
-name: KOMPAS 952039 native 3D smoke
+name: KOMPAS 952039 full native CAD
 
 on:
   push:
@@ -120,11 +120,18 @@ jobs:
           unzip -t native952039_smoke/952039_smoke_part.m3d
           unzip -t native952039_smoke/952039_smoke_assembly.a3d
 
+          python3 -u kompas952039/build_native.py | tee logs/native-952039-build.txt
+          grep -q 'RESULT=NATIVE_952039_PASS' logs/native-952039-build.txt
+          test -s native952039/952039_Редуктор_Сборка.a3d
+          test -s native952039/952039_Редуктор_СБ_A1.cdw
+          test -s native952039/952039_Червячное_колесо_A3.cdw
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: 952039-native-3d-smoke
           path: |
             native952039_smoke/
+            native952039/
             logs/
           if-no-files-found: warn
