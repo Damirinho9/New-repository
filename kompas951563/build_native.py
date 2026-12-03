@@ -245,7 +245,7 @@ def set_spec_column(obj,key,value):
 
 def add_spec_row(desc,section,designation,name,qty="1",fmt="",note=""):
     base=req(desc.GetBaseObjects(),"base objects")
-    obj=req(base.Add(int(section),0.0),f"spec add section {section}")
+    obj=req(base.Add(int(section),0),f"spec add section {section}")
     set_spec_column(obj,lambda s:"формат" in s,fmt)
     set_spec_column(obj,lambda s:"обознач" in s,designation)
     set_spec_column(obj,lambda s:"наимен" in s,name)
