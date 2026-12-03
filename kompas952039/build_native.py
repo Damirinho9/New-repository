@@ -195,7 +195,7 @@ def drawing(app,model,name,fmt,title,designation,scale):
     log("VIEW_COUNT",name,views.GetCount())
     for i in range(views.GetCount()):
         try:
-            v=views.GetItem(i)
+            v=ksapi.IView(views.GetItem(i))
             log("VIEW_INFO",name,i,
                 "name",getattr(v,"GetName",lambda:"?")(),
                 "num",getattr(v,"GetNumber",lambda:-1)(),
