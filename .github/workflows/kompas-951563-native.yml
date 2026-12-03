@@ -113,8 +113,8 @@ jobs:
           done
           test "$ready" = 1
 
-          python3 -u kompas951563/build_native.py | tee logs/native-951563-build.txt
-          grep -q 'RESULT=NATIVE_951563_PASS' logs/native-951563-build.txt
+          python3 -u kompas951563/build_detailed.py | tee logs/native-951563-build.txt
+          grep -q 'RESULT=NATIVE_951563_DETAILED_PASS' logs/native-951563-build.txt
 
           test -s native951563/951563_Редуктор_Сборка.a3d
           test -s native951563/951563_Редуктор_СБ_A1.cdw
@@ -136,7 +136,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: 951563-native-kompas-v25
+          name: 951563-native-kompas-v25-detailed
           path: |
             951563_KOMPAS_NATIVE.zip
             native951563/
