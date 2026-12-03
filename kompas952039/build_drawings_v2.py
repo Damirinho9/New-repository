@@ -182,7 +182,7 @@ def draw_cover(app):
     v.dd(0,0,122.5,15,245,half=True,text_at=140); v.dd(0,0,99,50,198,half=True,text_at=120); v.dd(0,0,47,135,94,half=True,text_at=75); v.dd(0,0,105,95,210,prefix='Болт. окр. ',half=True,text_at=120); v.dd(0,105,6.5,0,13,prefix='6 отв. ',half=True,text_at=35)
     s=SV(dc,sc,330,175,0.78); pts=[(-8,47),(-8,99),(0,99),(0,122.5),(18,122.5),(18,47)]; poly=pts+[(x,-y) for x,y in reversed(pts)]
     for a,b in zip(poly,poly[1:]+poly[:1]): s.line(a[0],a[1],b[0],b[1])
-    s.line(-20,0,30,0,c.ksCSAxial); s.ld(-8,-122.5,18,-122.5,5,-145,c.ksLinDHorizontal,26); s.ld(0,-122.5,18,-122.5,9,-170,c.ksLinDHorizontal,18); s.ld(-8,-99,0,-99,-4,-120,c.ksLinDHorizontal,8)
+    s.line(-20,0,30,0,c.ksCSAxial); s.ld(-8,-122.5,18,-122.5,5,-135,c.ksLinDHorizontal,26); s.ld(0,-122.5,18,-122.5,9,-105,c.ksLinDHorizontal,18); s.ld(-8,-99,0,-99,-4,-75,c.ksLinDHorizontal,8)
     return save_drawing(app,doc,d2,ROOT/'952039_Крышка_A3.cdw',7)
 
 def draw_assembly(app):
