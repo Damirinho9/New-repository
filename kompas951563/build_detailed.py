@@ -263,7 +263,8 @@ def build_output_shaft(app):
     return finish(doc,"output_shaft_detailed",ROOT/"951563_Тихоходный_вал.m3d")
 
 def build_bevel_pinion(app):
-    doc,p,m=lib.new_part(app,"951563 - Коническая шестерня z20 m5, зубчатая")\n    set_material(p,"Сталь 45 ГОСТ 1050-2013",0.00785)
+    doc,p,m=lib.new_part(app,"951563 - Коническая шестерня z20 m5, зубчатая")
+    set_material(p,"Сталь 45 ГОСТ 1050-2013",0.00785)
     root=P["df_pinion"]/2; tip=P["da_pinion"]/2
     axial=max(20.0,P["face_width"]*math.cos(math.radians(P["delta1"])))
     with lib.sketch(m,p.GetDefaultObject(c3d.o3d_planeYOZ)) as (sk,dc):
@@ -287,7 +288,8 @@ def build_bevel_pinion(app):
     return finish(doc,"pinion_detailed",ROOT/"951563_Коническая_шестерня_z20.m3d")
 
 def build_bevel_wheel(app):
-    doc,p,m=lib.new_part(app,"951563 - Коническое колесо z80 m5, зубчатое")\n    set_material(p,"Сталь 45 ГОСТ 1050-2013",0.00785)
+    doc,p,m=lib.new_part(app,"951563 - Коническое колесо z80 m5, зубчатое")
+    set_material(p,"Сталь 45 ГОСТ 1050-2013",0.00785)
     root=P["df_wheel"]/2; tip=P["da_wheel"]/2
     axial=max(12.0,P["face_width"]*math.cos(math.radians(P["delta2"])))
     with lib.sketch(m,p.GetDefaultObject(c3d.o3d_planeXOZ)) as (sk,dc):
@@ -312,7 +314,8 @@ def build_bevel_wheel(app):
     return finish(doc,"wheel_detailed",ROOT/"951563_Коническое_колесо_z80.m3d")
 
 def build_sprocket(app):
-    doc,p,m=lib.new_part(app,"951563 - Звездочка ведущая z20 двухрядная")\n    set_material(p,"Сталь 45 ГОСТ 1050-2013",0.00785)
+    doc,p,m=lib.new_part(app,"951563 - Звездочка ведущая z20 двухрядная")
+    set_material(p,"Сталь 45 ГОСТ 1050-2013",0.00785)
     ro=P["sprocket_da"]/2; rr=P["sprocket_df"]/2
     with lib.sketch(m,p.GetDefaultObject(c3d.o3d_planeXOZ)) as (sk,dc):
         lib.polygon(dc,star_points(P["sprocket_z"],rr,ro,0.40))
@@ -343,7 +346,8 @@ def build_sprocket(app):
     return finish(doc,"sprocket_detailed",ROOT/"951563_Звездочка_z20.m3d")
 
 def build_coupling(app):
-    doc,p,m=lib.new_part(app,"951563 - Полумуфта МУВП 710 детализированная")\n    set_material(p,"Сталь 45 ГОСТ 1050-2013",0.00785)
+    doc,p,m=lib.new_part(app,"951563 - Полумуфта МУВП 710 детализированная")
+    set_material(p,"Сталь 45 ГОСТ 1050-2013",0.00785)
     # Hub and flange.
     with lib.sketch(m,p.GetDefaultObject(c3d.o3d_planeYOZ)) as (sk,dc):
         lib.circle(dc,0,0,48.0)
@@ -365,7 +369,8 @@ def build_coupling(app):
     return finish(doc,"coupling_detailed",ROOT/"951563_Полумуфта_МУВП710.m3d")
 
 def build_cover(app):
-    doc,p,m=lib.new_part(app,"951563 - Крышка подшипника с крепежом и манжетой")\n    set_material(p,"СЧ20 ГОСТ 1412-85",0.00720)
+    doc,p,m=lib.new_part(app,"951563 - Крышка подшипника с крепежом и манжетой")
+    set_material(p,"СЧ20 ГОСТ 1412-85",0.00720)
     # Axis Y. Stepped annular cover.
     annular_y(m,p,26.0,78.0,0,12,"Фланец")
     annular_y(m,p,26.0,58.0,-8,2,"Центрирующий поясок")
@@ -430,7 +435,8 @@ def cut_circle_at(m,p,base_const,offset,cx,cy,r,depth,name):
         log("CUT_CIRCLE_WARNING",name,repr(e)); return False
 
 def build_housing(app):
-    doc,p,m=lib.new_part(app,"951563 - Корпус конического редуктора детализированный")\n    set_material(p,"СЧ20 ГОСТ 1412-85",0.00720)
+    doc,p,m=lib.new_part(app,"951563 - Корпус конического редуктора детализированный")
+    set_material(p,"СЧ20 ГОСТ 1412-85",0.00720)
     # Base slab and four feet.
     box_on_plane(m,p,0,-285,-250,285,250,18,"Основание")
     for x0,x1 in [(-320,-230),(230,320)]:
@@ -482,7 +488,8 @@ def build_housing(app):
     return finish(doc,"housing_detailed",ROOT/"951563_Корпус_редуктора.m3d")
 
 def build_lid(app):
-    doc,p,m=lib.new_part(app,"951563 - Крышка корпуса редуктора детализированная")\n    set_material(p,"СЧ20 ГОСТ 1412-85",0.00720)
+    doc,p,m=lib.new_part(app,"951563 - Крышка корпуса редуктора детализированная")
+    set_material(p,"СЧ20 ГОСТ 1412-85",0.00720)
     # Main plate plus edge flanges and central inspection boss.
     box_on_plane(m,p,0,-300,-265,300,265,22,"Плита крышки")
     for x0,x1 in [(-300,-270),(270,300)]:
