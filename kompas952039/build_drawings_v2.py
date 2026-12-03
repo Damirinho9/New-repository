@@ -43,11 +43,11 @@ def system_view(doc):
     return d2, views, req(ksapi.IView(views.GetItem(0)), "system view")
 
 def add_view(views, name, x, y, scale):
-    vt = getattr(c, "vt_Arbitrary", 0)
+    vt = getattr(c, "vt_Arbitrary", 2)
     raw = views.Add(vt)
     if raw is None:
         raw = views.Add(0)
-    v = req(ksapi.IView(raw), f"create view {name}")
+    v = req(raw, f"create view {name}")
     v.SetName(name)
     v.SetScale(float(scale))
     v.SetX(float(x))
