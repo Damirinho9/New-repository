@@ -632,7 +632,7 @@ def drawing(app,model,name,fmt,title,designation,scale,kind,view_codes=None):
     sheet_setup(doc,fmt,title,designation,"1:5" if fmt==c.ksFormatA1 else "1:2")
     d2=req(ksapi.IKompasDocument2D(doc),"I2D")
     views=req(d2.GetViewsAndLayersManager().GetViews(),"views")
-    x0,y0=(235.0,285.0) if fmt==c.ksFormatA1 else (105.0,145.0)
+    x0,y0=(250.0,245.0) if fmt==c.ksFormatA1 else (130.0,100.0)
     codes=view_codes if view_codes is not None else [1,3]
     req(views.AddStandartViews(str(Path(model).resolve()),"Спереди",codes,x0,y0,float(scale),45.0,55.0),"standard views")
     req(d2.RebuildDocument(),"drawing rebuild")
@@ -817,12 +817,12 @@ def main():
     assy=build_assembly(app,components)
 
     drawings=[
-      drawing(app,assy,"951563_Редуктор_СБ_A1.cdw",c.ksFormatA1,"Редуктор конический. Сборочный чертеж","КР.ПМ.31-44.СБ",0.22,"assembly",[1,3]),
-      drawing(app,wheel,"951563_Колесо_коническое_A3.cdw",c.ksFormatA3,"Колесо коническое z80, m=5","КР.ПМ.31-44.05",0.22,"wheel",[1,3]),
-      drawing(app,pinion,"951563_Шестерня_коническая_A3.cdw",c.ksFormatA3,"Шестерня коническая z20, m=5","КР.ПМ.31-44.04",0.45,"pinion",[1,3]),
-      drawing(app,output_shaft,"951563_Вал_A3.cdw",c.ksFormatA3,"Вал тихоходный","КР.ПМ.31-44.06",0.28,"shaft",[1,3]),
-      drawing(app,sprocket,"951563_Звездочка_A3.cdw",c.ksFormatA3,"Звездочка ведущая двухрядная z20","КР.ПМ.31-44.07",0.45,"sprocket",[1,3]),
-      drawing(app,cover,"951563_Крышка_A3.cdw",c.ksFormatA3,"Крышка подшипника","КР.ПМ.31-44.08",0.55,"cover",[1,3])
+      drawing(app,assy,"951563_Редуктор_СБ_A1.cdw",c.ksFormatA1,"Редуктор конический. Сборочный чертеж","КР.ПМ.31-44.СБ",0.22,"assembly",[1,4]),
+      drawing(app,wheel,"951563_Колесо_коническое_A3.cdw",c.ksFormatA3,"Колесо коническое z80, m=5","КР.ПМ.31-44.05",0.22,"wheel",[1,4]),
+      drawing(app,pinion,"951563_Шестерня_коническая_A3.cdw",c.ksFormatA3,"Шестерня коническая z20, m=5","КР.ПМ.31-44.04",0.45,"pinion",[1,4]),
+      drawing(app,output_shaft,"951563_Вал_A3.cdw",c.ksFormatA3,"Вал тихоходный","КР.ПМ.31-44.06",0.28,"shaft",[1,4]),
+      drawing(app,sprocket,"951563_Звездочка_A3.cdw",c.ksFormatA3,"Звездочка ведущая двухрядная z20","КР.ПМ.31-44.07",0.45,"sprocket",[1,4]),
+      drawing(app,cover,"951563_Крышка_A3.cdw",c.ksFormatA3,"Крышка подшипника","КР.ПМ.31-44.08",0.55,"cover",[1,4])
     ]
     spec=build_specification(app)
     native=[
