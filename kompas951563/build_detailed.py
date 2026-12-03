@@ -69,6 +69,17 @@ def req(v,msg): return lib.req(v,msg)
 def log(*a):
     s=" ".join(str(x) for x in a); print(s,flush=True); LOG.append(s)
 
+def set_material(part,name,density):
+    try:
+        ok=part.SetMaterial(str(name),float(density))
+        try: part.Update()
+        except Exception: pass
+        log("MATERIAL",name,"ok",ok,"actual",part.GetMaterial())
+        return bool(ok)
+    except Exception as e:
+        log("MATERIAL_WARNING",name,repr(e))
+        return False
+
 def finish(doc,label,path):
     lib.check_part(doc,label)
     p=lib.save(doc,path)
@@ -219,26 +230,27 @@ def cut_hole_profile(m,p,plane_const,pts,depth,name):
 
 def build_input_shaft(app):
     doc,p,m=lib.new_part(app,"951563 - Быстроходный вал, детализированный")
+    set_material(p,"Сталь 45 ГОСТ 1050-2013",0.00785)
     segs=[
-      (-250,-248,20.5),(-248,-190,22.5),(-190,-185,24.0),
-      (-185,-145,22.5),(-145,-100,24.0),
-      (-100,-95,25.0),(-95,-25,25.0),(-25,-20,24.0),
+      (-350,-348,20.5),(-348,-288,22.5),(-288,-282,20.5),
+      (-282,-245,20.0),(-245,-195,22.5),(-195,-145,24.0),
+      (-145,-100,24.0),(-100,-95,25.0),(-95,-25,25.0),(-25,-20,24.0),
       (-20,90,24.0),(90,135,22.5),(135,140,21.0),(140,220,20.0)
     ]
     lib.revolve_axis(m,p,profile_x(segs),"Ступенчатый вал с фасками",c3d.o3d_axisOX,False)
-    # Pinion seat keyway: 14x9, local seat -95..-25.
     ok1=cut_keyway(m,p,"X",-95,70,25.0,14.0,4.5,"Шпоночный паз шестерни")
-    # Coupling keyway from the left end, 14x9x60.
-    ok2=cut_keyway(m,p,"X",-248,60,22.5,14.0,4.0,"Шпоночный паз полумуфты")
+    ok2=cut_keyway(m,p,"X",-348,60,22.5,14.0,4.0,"Шпоночный паз полумуфты")
     FEATURES["input_shaft_keyways"]=bool(ok1 and ok2)
     return finish(doc,"input_shaft_detailed",ROOT/"951563_Быстроходный_вал.m3d")
 
 def build_output_shaft(app):
     doc,p,m=lib.new_part(app,"951563 - Тихоходный вал, детализированный")
+    set_material(p,"Сталь 45 ГОСТ 1050-2013",0.00785)
     segs=[
-      (-250,-248,22.5),(-248,-188,25.0), # sprocket seat d50
-      (-188,-182,26.0),(-182,-140,25.0), # bearing d50
-      (-140,-100,26.0),(-100,-95,27.5),
+      (-350,-348,22.5),(-348,-288,25.0), # sprocket seat d50 outside housing
+      (-288,-282,23.0),(-282,-245,24.0),
+      (-245,-195,25.0),                  # bearing d50
+      (-195,-140,26.0),(-140,-100,26.0),(-100,-95,27.5),
       (-95,-30,27.5),                    # wheel seat d55
       (-30,70,26.0),(70,75,25.0),
       (75,120,25.0),                     # bearing d50
@@ -246,12 +258,12 @@ def build_output_shaft(app):
     ]
     lib.revolve_axis(m,p,profile_y(segs),"Ступенчатый вал с фасками",c3d.o3d_axisOY,False)
     ok1=cut_keyway(m,p,"Y",-95,65,27.5,16.0,5.0,"Шпоночный паз колеса")
-    ok2=cut_keyway(m,p,"Y",-248,60,25.0,16.0,4.5,"Шпоночный паз звездочки")
+    ok2=cut_keyway(m,p,"Y",-348,60,25.0,16.0,4.5,"Шпоночный паз звездочки")
     FEATURES["output_shaft_keyways"]=bool(ok1 and ok2)
     return finish(doc,"output_shaft_detailed",ROOT/"951563_Тихоходный_вал.m3d")
 
 def build_bevel_pinion(app):
-    doc,p,m=lib.new_part(app,"951563 - Коническая шестерня z20 m5, зубчатая")
+    doc,p,m=lib.new_part(app,"951563 - Коническая шестерня z20 m5, зубчатая")\n    set_material(p,"Сталь 45 ГОСТ 1050-2013",0.00785)
     root=P["df_pinion"]/2; tip=P["da_pinion"]/2
     axial=max(20.0,P["face_width"]*math.cos(math.radians(P["delta1"])))
     with lib.sketch(m,p.GetDefaultObject(c3d.o3d_planeYOZ)) as (sk,dc):
@@ -275,7 +287,7 @@ def build_bevel_pinion(app):
     return finish(doc,"pinion_detailed",ROOT/"951563_Коническая_шестерня_z20.m3d")
 
 def build_bevel_wheel(app):
-    doc,p,m=lib.new_part(app,"951563 - Коническое колесо z80 m5, зубчатое")
+    doc,p,m=lib.new_part(app,"951563 - Коническое колесо z80 m5, зубчатое")\n    set_material(p,"Сталь 45 ГОСТ 1050-2013",0.00785)
     root=P["df_wheel"]/2; tip=P["da_wheel"]/2
     axial=max(12.0,P["face_width"]*math.cos(math.radians(P["delta2"])))
     with lib.sketch(m,p.GetDefaultObject(c3d.o3d_planeXOZ)) as (sk,dc):
@@ -300,7 +312,7 @@ def build_bevel_wheel(app):
     return finish(doc,"wheel_detailed",ROOT/"951563_Коническое_колесо_z80.m3d")
 
 def build_sprocket(app):
-    doc,p,m=lib.new_part(app,"951563 - Звездочка ведущая z20 двухрядная")
+    doc,p,m=lib.new_part(app,"951563 - Звездочка ведущая z20 двухрядная")\n    set_material(p,"Сталь 45 ГОСТ 1050-2013",0.00785)
     ro=P["sprocket_da"]/2; rr=P["sprocket_df"]/2
     with lib.sketch(m,p.GetDefaultObject(c3d.o3d_planeXOZ)) as (sk,dc):
         lib.polygon(dc,star_points(P["sprocket_z"],rr,ro,0.40))
@@ -331,7 +343,7 @@ def build_sprocket(app):
     return finish(doc,"sprocket_detailed",ROOT/"951563_Звездочка_z20.m3d")
 
 def build_coupling(app):
-    doc,p,m=lib.new_part(app,"951563 - Полумуфта МУВП 710 детализированная")
+    doc,p,m=lib.new_part(app,"951563 - Полумуфта МУВП 710 детализированная")\n    set_material(p,"Сталь 45 ГОСТ 1050-2013",0.00785)
     # Hub and flange.
     with lib.sketch(m,p.GetDefaultObject(c3d.o3d_planeYOZ)) as (sk,dc):
         lib.circle(dc,0,0,48.0)
@@ -353,7 +365,7 @@ def build_coupling(app):
     return finish(doc,"coupling_detailed",ROOT/"951563_Полумуфта_МУВП710.m3d")
 
 def build_cover(app):
-    doc,p,m=lib.new_part(app,"951563 - Крышка подшипника с крепежом и манжетой")
+    doc,p,m=lib.new_part(app,"951563 - Крышка подшипника с крепежом и манжетой")\n    set_material(p,"СЧ20 ГОСТ 1412-85",0.00720)
     # Axis Y. Stepped annular cover.
     annular_y(m,p,26.0,78.0,0,12,"Фланец")
     annular_y(m,p,26.0,58.0,-8,2,"Центрирующий поясок")
@@ -369,6 +381,7 @@ def build_cover(app):
 
 def build_key(app,name,length,width,height,axis):
     doc,p,m=lib.new_part(app,name)
+    set_material(p,"Сталь 45 ГОСТ 1050-2013",0.00785)
     with lib.sketch(m,p.GetDefaultObject(c3d.o3d_planeXOY)) as (sk,dc):
         if axis=="X": lib.add_rect(dc,0,-width/2,length,width/2)
         else: lib.add_rect(dc,-width/2,0,width/2,length)
@@ -377,12 +390,14 @@ def build_key(app,name,length,width,height,axis):
 
 def build_seal(app,name,bore,od,width,axis):
     doc,p,m=lib.new_part(app,name)
+    set_material(p,"Резина маслостойкая",0.00120)
     if axis=="X": annular_x(m,p,bore/2,od/2,-width/2,width/2,"Манжета")
     else: annular_y(m,p,bore/2,od/2,-width/2,width/2,"Манжета")
     return finish(doc,name,ROOT/(name+".m3d"))
 
 def build_bearing(app,name,bore,od,width,axis):
     doc,p,m=lib.new_part(app,name)
+    set_material(p,"Сталь ШХ15 ГОСТ 801-78",0.00781)
     # More engineering-like stepped section, still a single native standard-product approximation.
     if axis=="X":
         annular_x(m,p,bore/2,od/2,-width/2,width/2,"Корпус подшипника")
@@ -415,7 +430,7 @@ def cut_circle_at(m,p,base_const,offset,cx,cy,r,depth,name):
         log("CUT_CIRCLE_WARNING",name,repr(e)); return False
 
 def build_housing(app):
-    doc,p,m=lib.new_part(app,"951563 - Корпус конического редуктора детализированный")
+    doc,p,m=lib.new_part(app,"951563 - Корпус конического редуктора детализированный")\n    set_material(p,"СЧ20 ГОСТ 1412-85",0.00720)
     # Base slab and four feet.
     box_on_plane(m,p,0,-285,-250,285,250,18,"Основание")
     for x0,x1 in [(-320,-230),(230,320)]:
@@ -467,7 +482,7 @@ def build_housing(app):
     return finish(doc,"housing_detailed",ROOT/"951563_Корпус_редуктора.m3d")
 
 def build_lid(app):
-    doc,p,m=lib.new_part(app,"951563 - Крышка корпуса редуктора детализированная")
+    doc,p,m=lib.new_part(app,"951563 - Крышка корпуса редуктора детализированная")\n    set_material(p,"СЧ20 ГОСТ 1412-85",0.00720)
     # Main plate plus edge flanges and central inspection boss.
     box_on_plane(m,p,0,-300,-265,300,265,22,"Плита крышки")
     for x0,x1 in [(-300,-270),(270,300)]:
@@ -609,7 +624,7 @@ def annotate_assembly(doc):
     for b in balloons: balloon(dc,*b)
     add_text(dc,90,535,"Разрез А-А / два основных вида",5.0)
 
-def drawing(app,model,name,fmt,title,designation,scale,kind):
+def drawing(app,model,name,fmt,title,designation,scale,kind,view_codes=None):
     docs=req(app.GetDocuments(),"documents")
     doc=docs.AddWithDefaultSettings(c.ksDocumentDrawing,True)
     if doc is None: doc=docs.Add(c.ksDocumentDrawing,True)
@@ -618,7 +633,8 @@ def drawing(app,model,name,fmt,title,designation,scale,kind):
     d2=req(ksapi.IKompasDocument2D(doc),"I2D")
     views=req(d2.GetViewsAndLayersManager().GetViews(),"views")
     x0,y0=(235.0,285.0) if fmt==c.ksFormatA1 else (105.0,145.0)
-    req(views.AddStandartViews(str(Path(model).resolve()),"Спереди",[1,3,5,7],x0,y0,float(scale),45.0,55.0),"standard views")
+    codes=view_codes if view_codes is not None else [1,3]
+    req(views.AddStandartViews(str(Path(model).resolve()),"Спереди",codes,x0,y0,float(scale),45.0,55.0),"standard views")
     req(d2.RebuildDocument(),"drawing rebuild")
     if kind=="assembly": annotate_assembly(doc)
     else: annotate_part_drawing(doc,kind)
@@ -688,8 +704,11 @@ def build_specification(app):
     ]
     for nm,qty,note in standards: add_spec_row(desc,25,"",nm,qty,"",note)
     add_spec_row(desc,30,"","Муфта упругая втулочно-пальцевая МУВП 710","1","","ГОСТ 21424-93")
-    try: req(ksapi.ISpecificationDocument(doc).RebuildDocument(),"spec rebuild")
-    except Exception as e: log("SPEC_REBUILD_WARNING",repr(e))
+    try:
+        spec_rebuild=ksapi.ISpecificationDocument(doc).RebuildDocument()
+        log("SPEC_REBUILD_RESULT",spec_rebuild)
+    except Exception as e:
+        log("SPEC_REBUILD_WARNING",repr(e))
     out=ROOT/"951563_Спецификация.spw"
     lib.save(doc,out); lib.close(doc)
     return out
@@ -716,11 +735,16 @@ def verify_reopen(app,files,expected_components=None):
             rec["components"]=cnt
         elif p.suffix.lower()==".spw":
             try:
-                sp=ksapi.ISpecificationDocument(d); req(sp.RebuildDocument(),f"{p.name}: spec rebuild")
-                desc=sp.GetSpecificationDescriptions().GetActive(); rows=desc.GetBaseObjects().GetCount()
-                req(rows>=15,f"{p.name}: too few spec rows {rows}"); rec["rows"]=rows
+                sp=ksapi.ISpecificationDocument(d)
+                rebuild_result=sp.RebuildDocument()
+                rec["rebuild_result"]=bool(rebuild_result)
+                desc=sp.GetSpecificationDescriptions().GetActive()
+                rows=desc.GetBaseObjects().GetCount()
+                req(rows>=15,f"{p.name}: too few spec rows {rows}")
+                rec["rows"]=rows
             except Exception as e:
                 log("SPEC_VERIFY_WARNING",repr(e))
+                raise
         stats[p.name]=rec
         log("REOPEN_OK",p.name,json.dumps(rec,ensure_ascii=False))
         lib.close(d)
@@ -774,31 +798,31 @@ def main():
       (pinion,(-95,0,z),False,"Коническая шестерня z20"),
       (output_shaft,(0,0,z),False,"Тихоходный вал"),
       (wheel,(0,-95,z),False,"Коническое колесо z80"),
-      (sprocket,(0,-248,z),False,"Звездочка двухрядная z20"),
-      (coupling,(-248,0,z),False,"Полумуфта МУВП 710"),
-      (b_in,(-165,0,z),False,"7309А левая"),
+      (sprocket,(0,-348,z),False,"Звездочка двухрядная z20"),
+      (coupling,(-348,0,z),False,"Полумуфта МУВП 710"),
+      (b_in,(-220,0,z),False,"7309А левая"),
       (b_in,(105,0,z),False,"7309А правая"),
-      (b_out,(0,-165,z),False,"7310 передняя"),
+      (b_out,(0,-220,z),False,"7310 передняя"),
       (b_out,(0,100,z),False,"7310 задняя"),
-      (cover,(0,-248,z),False,"Крышка подшипника передняя"),
-      (cover,(0,245,z),False,"Крышка подшипника задняя"),
-      (key_c,(-245,-7,z+18.5),False,"Шпонка полумуфты"),
+      (cover,(0,-270,z),False,"Крышка подшипника передняя"),
+      (cover,(0,250,z),False,"Крышка подшипника задняя"),
+      (key_c,(-345,-7,z+18.5),False,"Шпонка полумуфты"),
       (key_w,(-8,-93,z+22.5),False,"Шпонка колеса"),
-      (key_s,(-8,-245,z+20.5),False,"Шпонка звездочки"),
-      (seal_in,(-238,0,z),False,"Манжета входная"),
-      (seal_in,(225,0,z),False,"Манжета входная 2"),
-      (seal_out,(0,-238,z),False,"Манжета выходная"),
-      (seal_out,(0,225,z),False,"Манжета выходная 2"),
+      (key_s,(-8,-345,z+20.5),False,"Шпонка звездочки"),
+      (seal_in,(-270,0,z),False,"Манжета входная"),
+      (seal_in,(270,0,z),False,"Манжета входная 2"),
+      (seal_out,(0,-270,z),False,"Манжета выходная"),
+      (seal_out,(0,270,z),False,"Манжета выходная 2"),
     ]
     assy=build_assembly(app,components)
 
     drawings=[
-      drawing(app,assy,"951563_Редуктор_СБ_A1.cdw",c.ksFormatA1,"Редуктор конический. Сборочный чертеж","КР.ПМ.31-44.СБ",0.42,"assembly"),
-      drawing(app,wheel,"951563_Колесо_коническое_A3.cdw",c.ksFormatA3,"Колесо коническое z80, m=5","КР.ПМ.31-44.05",0.42,"wheel"),
-      drawing(app,pinion,"951563_Шестерня_коническая_A3.cdw",c.ksFormatA3,"Шестерня коническая z20, m=5","КР.ПМ.31-44.04",0.72,"pinion"),
-      drawing(app,output_shaft,"951563_Вал_A3.cdw",c.ksFormatA3,"Вал тихоходный","КР.ПМ.31-44.06",0.55,"shaft"),
-      drawing(app,sprocket,"951563_Звездочка_A3.cdw",c.ksFormatA3,"Звездочка ведущая двухрядная z20","КР.ПМ.31-44.07",0.72,"sprocket"),
-      drawing(app,cover,"951563_Крышка_A3.cdw",c.ksFormatA3,"Крышка подшипника","КР.ПМ.31-44.08",0.88,"cover")
+      drawing(app,assy,"951563_Редуктор_СБ_A1.cdw",c.ksFormatA1,"Редуктор конический. Сборочный чертеж","КР.ПМ.31-44.СБ",0.22,"assembly",[1,3]),
+      drawing(app,wheel,"951563_Колесо_коническое_A3.cdw",c.ksFormatA3,"Колесо коническое z80, m=5","КР.ПМ.31-44.05",0.22,"wheel",[1,3]),
+      drawing(app,pinion,"951563_Шестерня_коническая_A3.cdw",c.ksFormatA3,"Шестерня коническая z20, m=5","КР.ПМ.31-44.04",0.45,"pinion",[1,3]),
+      drawing(app,output_shaft,"951563_Вал_A3.cdw",c.ksFormatA3,"Вал тихоходный","КР.ПМ.31-44.06",0.28,"shaft",[1,3]),
+      drawing(app,sprocket,"951563_Звездочка_A3.cdw",c.ksFormatA3,"Звездочка ведущая двухрядная z20","КР.ПМ.31-44.07",0.45,"sprocket",[1,3]),
+      drawing(app,cover,"951563_Крышка_A3.cdw",c.ksFormatA3,"Крышка подшипника","КР.ПМ.31-44.08",0.55,"cover",[1,3])
     ]
     spec=build_specification(app)
     native=[
