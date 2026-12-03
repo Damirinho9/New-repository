@@ -153,7 +153,7 @@ def draw_wheel(app):
     note_block(dc,245,286,['m = 12,5 мм; z2 = 45; q = 10','d2 = 562,5 мм; da2 = 587,5 мм; df2 = 532,5 мм','Отверстие Ø100 H7','Шпоночный паз 28x16','Неуказанная шероховатость Ra 6,3'],3.0,4.4,'Технические данные')
     v=SV(dc,sc,120,155,0.32); v.circ(0,0,293.75,axes=True); v.circ(0,0,281.25,c.ksCSDashed); v.circ(0,0,266.25,c.ksCSThin); v.circ(0,0,245); v.circ(0,0,220); v.circ(0,0,95); v.circ(0,0,50); v.line(-14,50,-14,58); v.line(14,50,14,58); v.line(-14,58,14,58)
     v.dd(0,0,293.75,15,587.5,half=True,text_at=330); v.dd(0,0,281.25,55,562.5,half=True,text_at=320); v.dd(0,0,266.25,95,532.5,half=True,text_at=305); v.dd(0,0,50,145,100,half=True,text_at=90); v.ld(-14,58,14,58,0,82,c.ksLinDHorizontal,28)
-    s=SV(dc,sc,325,155,0.32)
+    s=SV(dc,sc,325,175,0.32)
     for x0,x1,r in [(-55,55,95),(-12,12,245),(-55,55,293.75)]: s.line(x0,-r,x1,-r); s.line(x1,-r,x1,r); s.line(x1,r,x0,r); s.line(x0,r,x0,-r)
     s.line(-70,0,70,0,c.ksCSAxial); s.ld(-55,-293.75,55,-293.75,0,-340,c.ksLinDHorizontal,110); s.ld(-12,-245,12,-245,0,-285,c.ksLinDHorizontal,24)
     return save_drawing(app,doc,d2,ROOT/'952039_Червячное_колесо_A3.cdw',7)
@@ -170,7 +170,7 @@ def draw_pulley(app):
     top += [(39,200)]; bot=[(x,-y) for x,y in top]
     for pts in (top,bot):
         for a,b in zip(pts,pts[1:]): s.line(a[0],a[1],b[0],b[1])
-    s.line(-39,-200,-39,200); s.line(39,-200,39,200); s.line(-55,0,55,0,c.ksCSAxial); s.ld(-39,-200,39,-200,0,-240,c.ksLinDHorizontal,78); s.ld(-24,200,0,200,-12,235,c.ksLinDHorizontal,24); s.ld(-9,200,9,200,0,270,c.ksLinDHorizontal,18)
+    s.line(-39,-200,-39,200); s.line(39,-200,39,200); s.line(-55,0,55,0,c.ksCSAxial); s.ld(-39,-200,39,-200,0,-160,c.ksLinDHorizontal,78); s.ld(-24,200,0,200,-12,235,c.ksLinDHorizontal,24); s.ld(-9,200,9,200,0,270,c.ksLinDHorizontal,18)
     return save_drawing(app,doc,d2,ROOT/'952039_Шкив_A3.cdw',6)
 
 def draw_cover(app):
@@ -180,7 +180,7 @@ def draw_cover(app):
     for a in range(0,360,60):
         aa=math.radians(a); v.circ(105*math.cos(aa),105*math.sin(aa),6.5)
     v.dd(0,0,122.5,15,245,half=True,text_at=140); v.dd(0,0,99,50,198,half=True,text_at=120); v.dd(0,0,47,135,94,half=True,text_at=75); v.dd(0,0,105,95,210,prefix='Болт. окр. ',half=True,text_at=120); v.dd(0,105,6.5,0,13,prefix='6 отв. ',half=True,text_at=35)
-    s=SV(dc,sc,330,155,0.78); pts=[(-8,47),(-8,99),(0,99),(0,122.5),(18,122.5),(18,47)]; poly=pts+[(x,-y) for x,y in reversed(pts)]
+    s=SV(dc,sc,330,175,0.78); pts=[(-8,47),(-8,99),(0,99),(0,122.5),(18,122.5),(18,47)]; poly=pts+[(x,-y) for x,y in reversed(pts)]
     for a,b in zip(poly,poly[1:]+poly[:1]): s.line(a[0],a[1],b[0],b[1])
     s.line(-20,0,30,0,c.ksCSAxial); s.ld(-8,-122.5,18,-122.5,5,-145,c.ksLinDHorizontal,26); s.ld(0,-122.5,18,-122.5,9,-170,c.ksLinDHorizontal,18); s.ld(-8,-99,0,-99,-4,-120,c.ksLinDHorizontal,8)
     return save_drawing(app,doc,d2,ROOT/'952039_Крышка_A3.cdw',7)
