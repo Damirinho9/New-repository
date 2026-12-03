@@ -121,10 +121,13 @@ jobs:
           test -s native951563/951563_Колесо_коническое_A3.cdw
           test -s native951563/951563_Спецификация.spw
 
-          test "$(find native951563 -maxdepth 1 -type f -name '*.m3d' | wc -l)" -eq 11
+          test "$(find native951563 -maxdepth 1 -type f -name '*.m3d' | wc -l)" -eq 16
           test "$(find native951563 -maxdepth 1 -type f -name '*.a3d' | wc -l)" -eq 1
           test "$(find native951563 -maxdepth 1 -type f -name '*.cdw' | wc -l)" -eq 6
           test "$(find native951563 -maxdepth 1 -type f -name '*.spw' | wc -l)" -eq 1
+          test "$(find native951563 -maxdepth 1 -type f -name '*.pdf' | wc -l)" -eq 7
+          grep -q '"components": 21' native951563/951563_native_manifest.json
+          grep -q '"rows": 24' native951563/951563_native_manifest.json || grep -q '"rows": 21' native951563/951563_native_manifest.json
 
           unzip -t native951563/951563_Редуктор_Сборка.a3d
           unzip -t native951563/951563_Колесо_коническое_A3.cdw
