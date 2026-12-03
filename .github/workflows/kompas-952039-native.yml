@@ -84,13 +84,10 @@ jobs:
 
           ready=0
           for i in $(seq 1 60); do
-            if timeout 5 python3 - <<'PY' >>logs/api-probe.txt 2>&1
-import ksapi
-a=ksapi.GetKompas()
-assert a is not None
-print(a.GetApplicationName(True), a.GetBuildNumber())
-PY
-            then ready=1; break; fi
+            if timeout 5 python3 -c 'import ksapi; a=ksapi.GetKompas(); assert a is not None; print(a.GetApplicationName(True), a.GetBuildNumber())' >>logs/api-probe.txt 2>&1; then
+              ready=1
+              break
+            fi
             sleep 1
           done
           test "$ready" = 1
