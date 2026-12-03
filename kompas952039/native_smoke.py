@@ -82,3 +82,5 @@ for p, dtype in [(m3d, c.ksDocumentPart), (a3d, c.ksDocumentAssembly)]:
     d.Close(c.kdDoNotSaveChanges)
 
 print("RESULT=NATIVE_M3D_A3D_SMOKE_PASS")
+
+# trigger native smoke after workflow validation
