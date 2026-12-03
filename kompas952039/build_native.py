@@ -160,7 +160,7 @@ def build_assembly(app,components):
         if any(abs(v)>1e-9 for v in xyz):
             pl=req(q.GetPlacement(),f"placement {label}")
             req(pl.SetOrigin(float(xyz[0]),float(xyz[1]),float(xyz[2])),f"origin {label}")
-            req(q.UpdatePlacement(True),f"placement update {label}")
+            q.UpdatePlacement(True)
     req(top.RebuildModel(True),"assembly rebuild")
     req(parts.GetCount()==len(components),"assembly component count")
     out=ROOT/"952039_Редуктор_Сборка.a3d"
