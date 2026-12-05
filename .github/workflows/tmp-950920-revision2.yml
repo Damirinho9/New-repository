@@ -1,11 +1,8 @@
 name: TEMP KOMPAS 950920 revision2
 
 on:
-  push:
-    branches: [kompas-950920-revision2]
-    paths:
-      - 'kompas950920/**'
-      - '.github/workflows/kompas-950920-native.yml'
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
