@@ -278,7 +278,7 @@ jobs:
           defense="$GITHUB_WORKSPACE/onec-7349039/defense"
           rm -rf "$defense" "$WORK/portable-check"
           mkdir -p "$defense/Vistell_ТоварныеЗапасы_ИБ" "$WORK/portable-check"
-          cp -a "$WORK/restored-db/." "$defense/Vistell_ТоварныеЗапасы_ИБ/"
+          cp "$WORK/restored-db/1Cv8.1CD" "$defense/Vistell_ТоварныеЗапасы_ИБ/1Cv8.1CD"
           test -s "$defense/Vistell_ТоварныеЗапасы_ИБ/1Cv8.1CD"
 
           (
