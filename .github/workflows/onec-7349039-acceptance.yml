@@ -268,6 +268,111 @@ jobs:
           echo "PLATFORM=1C_8.3.27.1508" | sudo tee -a "$OUT/native-status.txt" >/dev/null
           cat "$OUT/native-status.txt"
 
+      - name: Prepare and verify portable file infobase for defense
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker rm -f vistell-restored-ibsrv >/dev/null 2>&1 || true
+          sleep 2
+
+          defense="$GITHUB_WORKSPACE/onec-7349039/defense"
+          rm -rf "$defense" "$WORK/portable-check"
+          mkdir -p "$defense/Vistell_ТоварныеЗапасы_ИБ" "$WORK/portable-check"
+          cp -a "$WORK/restored-db/." "$defense/Vistell_ТоварныеЗапасы_ИБ/"
+          test -s "$defense/Vistell_ТоварныеЗапасы_ИБ/1Cv8.1CD"
+
+          (
+            cd "$defense"
+            zip -qr ../7349039_Файловая_ИБ_1С.zip Vistell_ТоварныеЗапасы_ИБ
+          )
+          unzip -t "$GITHUB_WORKSPACE/onec-7349039/7349039_Файловая_ИБ_1С.zip" | tee "$OUT/11-file-infobase-zip-test.txt"
+          unzip -q "$GITHUB_WORKSPACE/onec-7349039/7349039_Файловая_ИБ_1С.zip" -d "$WORK/portable-check"
+          portable="$WORK/portable-check/Vistell_ТоварныеЗапасы_ИБ"
+          test -s "$portable/1Cv8.1CD"
+
+          rm -f "$WORK/tmp/7349039-verify.ok"
+          docker run --rm --entrypoint /bin/bash             -v "$portable:/ibase"             -v "$WORK/tmp:/tmp"             vistell-client-tools -lc '
+              set -euo pipefail
+              export HOME=/tmp/home-portable-file
+              mkdir -p "$HOME"
+              export DISPLAY=:85
+              Xvfb :85 -screen 0 1440x900x24 >/tmp/xvfb-portable-file.log 2>&1 &
+              xp=$!
+              sleep 2
+              C=/opt/1cv8/x86_64/8.3.27.1508/1cv8c
+              timeout 240s "$C" ENTERPRISE "/F/ibase" /Cverify-vistell                 /DisableStartupDialogs /DisableStartupMessages /Out/tmp/portable-file.log || true
+              kill "$xp" >/dev/null 2>&1 || true
+              test -s /tmp/7349039-verify.ok
+              chmod -R a+rwX /tmp /ibase 2>/dev/null || true
+            '
+          cp "$WORK/tmp/7349039-verify.ok" "$OUT/12-portable-file-functional-acceptance.txt"
+          cp "$WORK/tmp/portable-file.log" "$OUT/12-portable-file-client.log" 2>/dev/null || true
+
+          for marker in TEST_DATA INITIAL_BALANCES DEFICIT_DETECTION RECOMMENDED_PURCHASE FULL_RECEIPT PARTIAL_RECEIPT DISCREPANCY EXPENSE_POSTING NEGATIVE_BALANCE_BLOCKED INVENTORY_ADJUSTMENT REPOST_NO_DUPLICATION STOCK_REPORT DEFICIT_REPORT PURCHASE_REPORT; do
+            grep -q "$marker=PASS" "$OUT/12-portable-file-functional-acceptance.txt" || { echo "PORTABLE_FILE_MISSING_MARKER=$marker"; exit 1; }
+          done
+
+          capture_portable_report() {
+            param="$1"; file="$2"; disp="$3"
+            docker run --rm --entrypoint /bin/bash               -v "$portable:/ibase"               -v "$WORK/tmp:/tmp"               vistell-client-tools -lc "
+                set -euo pipefail
+                export HOME=/tmp/home-$param
+                mkdir -p \"\$HOME\"
+                export DISPLAY=:$disp
+                Xvfb :$disp -screen 0 1440x900x24 >/tmp/xvfb-$param.log 2>&1 &
+                xp=\$!
+                sleep 2
+                C=/opt/1cv8/x86_64/8.3.27.1508/1cv8c
+                \"\$C\" ENTERPRISE \"/F/ibase\" \"/C$param\" /DisableStartupDialogs /DisableStartupMessages \"/Out/tmp/$param-portable.log\" &
+                p=\$!
+                sleep 18
+                xdotool mousemove 505 238 click 1
+                sleep 10
+                scrot \"/tmp/$file\"
+                kill \"\$p\" >/dev/null 2>&1 || true
+                pkill -9 -x 1cv8c >/dev/null 2>&1 || true
+                pkill -9 -x 1cv8 >/dev/null 2>&1 || true
+                kill \"\$xp\" >/dev/null 2>&1 || true
+                chmod -R a+rwX /tmp /ibase 2>/dev/null || true
+              "
+            cp "$WORK/tmp/$file" "$OUT/$file"
+            test -s "$OUT/$file"
+            sleep 2
+          }
+
+          capture_portable_report shot-stock-report 11-portable-stock-report.png 84
+          capture_portable_report shot-deficit-report 12-portable-deficit-report.png 83
+          capture_portable_report shot-purchase-report 13-portable-purchase-report.png 82
+
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from PIL import Image, ImageStat
+          root=Path(os.environ["OUT"])
+          for p in sorted(root.glob("1*-portable-*-report.png")):
+              im=Image.open(p).convert("L")
+              mean=ImageStat.Stat(im).mean[0]
+              lo,hi=im.getextrema()
+              print(f"{p.name}: mean={mean:.2f}; range={lo}-{hi}")
+              if hi < 80 or mean < 5:
+                  raise SystemExit(f"BLACK_OR_EMPTY_PORTABLE_REPORT={p.name}")
+          print("PORTABLE_FILE_REPORTS=PASS")
+          PY
+
+          sha256sum "$defense/Vistell_ТоварныеЗапасы_ИБ/1Cv8.1CD"             "$GITHUB_WORKSPACE/onec-7349039/7349039_Файловая_ИБ_1С.zip" | tee "$OUT/14-portable-file-sha256.txt"
+          echo "PORTABLE_FILE_INFOBASE=PASS" | sudo tee -a "$OUT/native-status.txt" >/dev/null
+          echo "PORTABLE_FILE_14_TESTS=PASS" | sudo tee -a "$OUT/native-status.txt" >/dev/null
+          echo "PORTABLE_FILE_3_REPORTS=PASS" | sudo tee -a "$OUT/native-status.txt" >/dev/null
+
+      - name: Upload portable file infobase
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7349039-file-infobase
+          path: onec-7349039/7349039_Файловая_ИБ_1С.zip
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
       - name: Cleanup servers
         if: always()
         shell: bash
