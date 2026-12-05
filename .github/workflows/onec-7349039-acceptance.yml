@@ -59,7 +59,7 @@ jobs:
           docker pull logobobah/onec-client-xorgxrdp-lxde:8.3.27.1508
           cat > "$RUNNER_TEMP/Dockerfile.client" <<'EOF'
           FROM logobobah/onec-client-xorgxrdp-lxde:8.3.27.1508
-          RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq scrot xdotool
+          RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq scrot xdotool iproute2
           EOF
           docker build -q -t vistell-client-tools -f "$RUNNER_TEMP/Dockerfile.client" "$RUNNER_TEMP"
 
