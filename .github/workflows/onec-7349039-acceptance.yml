@@ -300,13 +300,18 @@ jobs:
               xp=$!
               sleep 2
               C=/opt/1cv8/x86_64/8.3.27.1508/1cv8c
-              timeout 240s "$C" ENTERPRISE "/F/ibase" /Cverify-vistell                 /DisableStartupDialogs /DisableStartupMessages /Out/tmp/portable-file.log || true
+              timeout 240s "$C" ENTERPRISE /F "/ibase" /Cverify-vistell                 /DisableStartupDialogs /DisableStartupMessages /Out/tmp/portable-file.log || true
               kill "$xp" >/dev/null 2>&1 || true
               test -s /tmp/7349039-verify.ok
               chmod -R a+rwX /tmp /ibase 2>/dev/null || true
             '
-          cp "$WORK/tmp/7349039-verify.ok" "$OUT/12-portable-file-functional-acceptance.txt"
           cp "$WORK/tmp/portable-file.log" "$OUT/12-portable-file-client.log" 2>/dev/null || true
+          if [ ! -s "$WORK/tmp/7349039-verify.ok" ]; then
+            echo "PORTABLE_FILE_MARKER_MISSING"
+            cat "$OUT/12-portable-file-client.log" 2>/dev/null || true
+            exit 1
+          fi
+          cp "$WORK/tmp/7349039-verify.ok" "$OUT/12-portable-file-functional-acceptance.txt"
 
           for marker in TEST_DATA INITIAL_BALANCES DEFICIT_DETECTION RECOMMENDED_PURCHASE FULL_RECEIPT PARTIAL_RECEIPT DISCREPANCY EXPENSE_POSTING NEGATIVE_BALANCE_BLOCKED INVENTORY_ADJUSTMENT REPOST_NO_DUPLICATION STOCK_REPORT DEFICIT_REPORT PURCHASE_REPORT; do
             grep -q "$marker=PASS" "$OUT/12-portable-file-functional-acceptance.txt" || { echo "PORTABLE_FILE_MISSING_MARKER=$marker"; exit 1; }
