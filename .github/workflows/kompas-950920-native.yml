@@ -1,8 +1,11 @@
-name: KOMPAS 950920 native CDW
+name: KOMPAS 950920 revision2 native CDW
 
 on:
-  pull_request:
-    branches: [main]
+  push:
+    branches: [kompas-950920-revision2]
+    paths:
+      - 'kompas950920/**'
+      - '.github/workflows/kompas-950920-native.yml'
   workflow_dispatch:
 
 permissions:
