@@ -1,0 +1,200 @@
+name: onec-7349039-defense-only
+
+on:
+  push:
+    branches: [onec-7349039-native]
+    paths:
+      - '.github/workflows/onec-7349039-defense-only.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  defense:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download verified DT from run 10
+        shell: bash
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/delivery"
+          gh run download 47541662336 --repo "\${{ github.repository }}" \
+            --name 7349039-native-delivery --dir "$RUNNER_TEMP/delivery"
+          dt="$(find "$RUNNER_TEMP/delivery" -type f -name '*.dt' -print -quit)"
+          test -s "$dt"
+          cp "$dt" "$RUNNER_TEMP/7349039_Vistell_ТоварныеЗапасы.dt"
+          echo "DT=$RUNNER_TEMP/7349039_Vistell_ТоварныеЗапасы.dt" >> "$GITHUB_ENV"
+
+      - name: Prepare real 1C platform
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull logobobah/onec-server11_xvfb:8.3.27.1508
+          docker pull logobobah/onec-client-xorgxrdp-lxde:8.3.27.1508
+          cat > "$RUNNER_TEMP/Dockerfile.client" <<'EOF'
+          FROM logobobah/onec-client-xorgxrdp-lxde:8.3.27.1508
+          RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq scrot xdotool iproute2
+          EOF
+          docker build -q -t vistell-defense-client -f "$RUNNER_TEMP/Dockerfile.client" "$RUNNER_TEMP"
+
+      - name: Restore DT to a file infobase and package it
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/defense-only"
+          out="$GITHUB_WORKSPACE/onec-7349039/defense-output"
+          rm -rf "$work" "$out"
+          mkdir -p "$work/data" "$work/db" "$work/portable/Vistell_ТоварныеЗапасы_ИБ" "$work/reopen" "$work/tmp" "$out"
+          chmod -R 777 "$work" "$out"
+          echo "WORK=$work" >> "$GITHUB_ENV"
+          echo "OUT=$out" >> "$GITHUB_ENV"
+
+          docker run --rm --entrypoint /bin/bash \
+            -v "$RUNNER_TEMP:/input:ro" -v "$work:/work" -v "$out:/out" \
+            logobobah/onec-server11_xvfb:8.3.27.1508 -lc '
+              set -euo pipefail
+              IBCMD=/opt/1cv8/x86_64/8.3.27.1508/ibcmd
+              "$IBCMD" infobase create \
+                --data=/work/data --db-path=/work/db --create-database \
+                --restore=/input/7349039_Vistell_ТоварныеЗапасы.dt \
+                2>&1 | tee /out/01-restore.log
+              "$IBCMD" infobase config check \
+                --data=/work/data --db-path=/work/db \
+                2>&1 | tee /out/02-config-check.log
+              test -s /work/db/1Cv8.1CD
+              cp /work/db/1Cv8.1CD /work/portable/Vistell_ТоварныеЗапасы_ИБ/1Cv8.1CD
+              chmod -R a+rwX /work /out
+            '
+
+          ( cd "$work/portable" && zip -qr "$out/7349039_Файловая_ИБ_1С.zip" Vistell_ТоварныеЗапасы_ИБ )
+          unzip -t "$out/7349039_Файловая_ИБ_1С.zip" | tee "$out/03-zip-test.txt"
+          unzip -q "$out/7349039_Файловая_ИБ_1С.zip" -d "$work/reopen"
+          test -s "$work/reopen/Vistell_ТоварныеЗапасы_ИБ/1Cv8.1CD"
+
+      - name: Verify unpacked file infobase with thick client
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$WORK/reopen/Vistell_ТоварныеЗапасы_ИБ"
+          rm -f "$WORK/tmp/7349039-verify.ok" "$WORK/tmp/file-verify.log" "$WORK/tmp/file-verify-stdout.log"
+
+          docker run --rm --entrypoint /bin/bash \
+            -v "$base:/ibase" -v "$WORK/tmp:/tmp" \
+            vistell-defense-client -lc '
+              set -euo pipefail
+              export HOME=/tmp/home-file
+              export TMPDIR=/tmp
+              mkdir -p "$HOME"
+              export DISPLAY=:91
+              Xvfb :91 -screen 0 1440x900x24 >/tmp/xvfb-file.log 2>&1 &
+              xp=$!
+              sleep 2
+              C=/opt/1cv8/x86_64/8.3.27.1508/1cv8
+              ls -l "$C" || true
+              timeout 240s "$C" ENTERPRISE /F "/ibase" /Cverify-vistell \
+                /DisableStartupDialogs /DisableStartupMessages /Out/tmp/file-verify.log \
+                >/tmp/file-verify-stdout.log 2>&1 || true
+              kill "$xp" >/dev/null 2>&1 || true
+              chmod -R a+rwX /tmp /ibase 2>/dev/null || true
+            '
+
+          cp "$WORK/tmp/file-verify.log" "$OUT/04-file-client.log" 2>/dev/null || true
+          cp "$WORK/tmp/file-verify-stdout.log" "$OUT/04-file-client-stdout.log" 2>/dev/null || true
+          if [ ! -s "$WORK/tmp/7349039-verify.ok" ]; then
+            echo "FILE_MARKER_MISSING"
+            cat "$OUT/04-file-client-stdout.log" 2>/dev/null || true
+            cat "$OUT/04-file-client.log" 2>/dev/null || true
+            exit 1
+          fi
+          cp "$WORK/tmp/7349039-verify.ok" "$OUT/05-file-functional-acceptance.txt"
+          for marker in TEST_DATA INITIAL_BALANCES DEFICIT_DETECTION RECOMMENDED_PURCHASE FULL_RECEIPT PARTIAL_RECEIPT DISCREPANCY EXPENSE_POSTING NEGATIVE_BALANCE_BLOCKED INVENTORY_ADJUSTMENT REPOST_NO_DUPLICATION STOCK_REPORT DEFICIT_REPORT PURCHASE_REPORT; do
+            grep -q "$marker=PASS" "$OUT/05-file-functional-acceptance.txt" || {
+              echo "FILE_MISSING_MARKER=$marker"; exit 1;
+            }
+          done
+          echo "FILE_MODE_14_TESTS=PASS" | tee "$OUT/defense-status.txt"
+
+      - name: Form three reports in unpacked file infobase
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$WORK/reopen/Vistell_ТоварныеЗапасы_ИБ"
+
+          capture() {
+            param="$1"; file="$2"; disp="$3"
+            docker run --rm --entrypoint /bin/bash \
+              -v "$base:/ibase" -v "$WORK/tmp:/tmp" \
+              vistell-defense-client -lc "
+                set -euo pipefail
+                export HOME=/tmp/home-$param
+                export TMPDIR=/tmp
+                mkdir -p \"\$HOME\"
+                export DISPLAY=:$disp
+                Xvfb :$disp -screen 0 1440x900x24 >/tmp/xvfb-$param.log 2>&1 &
+                xp=\$!
+                sleep 2
+                C=/opt/1cv8/x86_64/8.3.27.1508/1cv8
+                \"\$C\" ENTERPRISE /F \"/ibase\" \"/C$param\" \
+                  /DisableStartupDialogs /DisableStartupMessages \"/Out/tmp/$param.log\" &
+                p=\$!
+                sleep 18
+                xdotool mousemove 505 238 click 1
+                sleep 10
+                scrot \"/tmp/$file\"
+                kill \"\$p\" >/dev/null 2>&1 || true
+                pkill -9 -x 1cv8 >/dev/null 2>&1 || true
+                kill \"\$xp\" >/dev/null 2>&1 || true
+                chmod -R a+rwX /tmp /ibase 2>/dev/null || true
+              "
+            cp "$WORK/tmp/$file" "$OUT/$file"
+            test -s "$OUT/$file"
+            sleep 2
+          }
+
+          capture shot-stock-report 01-stock-report.png 92
+          capture shot-deficit-report 02-deficit-report.png 93
+          capture shot-purchase-report 03-purchase-report.png 94
+
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from PIL import Image, ImageStat
+          root=Path(os.environ["OUT"])
+          for p in sorted(root.glob("0*-report.png")):
+              im=Image.open(p).convert("L")
+              mean=ImageStat.Stat(im).mean[0]
+              lo,hi=im.getextrema()
+              print(f"{p.name}: mean={mean:.2f}; range={lo}-{hi}")
+              if hi < 80 or mean < 5:
+                  raise SystemExit(f"BLACK_OR_EMPTY={p.name}")
+          print("FILE_MODE_3_REPORTS=PASS")
+          PY
+
+          echo "FILE_MODE_3_REPORTS=PASS" >> "$OUT/defense-status.txt"
+          sha256sum "$WORK/portable/Vistell_ТоварныеЗапасы_ИБ/1Cv8.1CD" \
+            "$OUT/7349039_Файловая_ИБ_1С.zip" | tee "$OUT/sha256.txt"
+
+      - name: Upload portable file infobase
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7349039-file-infobase
+          path: onec-7349039/defense-output/7349039_Файловая_ИБ_1С.zip
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload defense evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7349039-defense-evidence
+          path: onec-7349039/defense-output/
+          if-no-files-found: warn
+          retention-days: 7
