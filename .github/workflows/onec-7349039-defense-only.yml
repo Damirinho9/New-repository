@@ -21,11 +21,11 @@ jobs:
       - name: Download verified DT from run 10
         shell: bash
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/delivery"
-          gh run download 47541662336 --repo "\${{ github.repository }}" \
+          gh run download 47541662336 --repo "${{ github.repository }}" \
             --name 7349039-native-delivery --dir "$RUNNER_TEMP/delivery"
           dt="$(find "$RUNNER_TEMP/delivery" -type f -name '*.dt' -print -quit)"
           test -s "$dt"
