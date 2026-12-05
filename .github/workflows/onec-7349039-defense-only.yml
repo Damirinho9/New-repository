@@ -30,7 +30,6 @@ jobs:
           dt="$(find "$RUNNER_TEMP/delivery" -type f -name '*.dt' -print -quit)"
           test -s "$dt"
           cp "$dt" "$RUNNER_TEMP/7349039_Vistell_ТоварныеЗапасы.dt"
-          echo "DT=$RUNNER_TEMP/7349039_Vistell_ТоварныеЗапасы.dt" >> "$GITHUB_ENV"
 
       - name: Prepare real 1C platform
         shell: bash
@@ -40,18 +39,18 @@ jobs:
           docker pull logobobah/onec-client-xorgxrdp-lxde:8.3.27.1508
           cat > "$RUNNER_TEMP/Dockerfile.client" <<'EOF'
           FROM logobobah/onec-client-xorgxrdp-lxde:8.3.27.1508
-          RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq scrot xdotool iproute2
+          RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq scrot xdotool
           EOF
           docker build -q -t vistell-defense-client -f "$RUNNER_TEMP/Dockerfile.client" "$RUNNER_TEMP"
 
-      - name: Restore DT to a file infobase and package it
+      - name: Restore DT and build portable file infobase
         shell: bash
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/defense-only"
           out="$GITHUB_WORKSPACE/onec-7349039/defense-output"
           rm -rf "$work" "$out"
-          mkdir -p "$work/data" "$work/db" "$work/portable/Vistell_ТоварныеЗапасы_ИБ" "$work/reopen" "$work/tmp" "$out"
+          mkdir -p "$work/data" "$work/db" "$work/portable/Vistell_ТоварныеЗапасы_ИБ" "$work/reopen" "$work/reopen-data" "$work/tmp" "$out/screenshots"
           chmod -R 777 "$work" "$out"
           echo "WORK=$work" >> "$GITHUB_ENV"
           echo "OUT=$out" >> "$GITHUB_ENV"
@@ -61,13 +60,9 @@ jobs:
             logobobah/onec-server11_xvfb:8.3.27.1508 -lc '
               set -euo pipefail
               IBCMD=/opt/1cv8/x86_64/8.3.27.1508/ibcmd
-              "$IBCMD" infobase create \
-                --data=/work/data --db-path=/work/db --create-database \
-                --restore=/input/7349039_Vistell_ТоварныеЗапасы.dt \
-                2>&1 | tee /out/01-restore.log
-              "$IBCMD" infobase config check \
-                --data=/work/data --db-path=/work/db \
-                2>&1 | tee /out/02-config-check.log
+              "$IBCMD" infobase create --data=/work/data --db-path=/work/db --create-database \
+                --restore=/input/7349039_Vistell_ТоварныеЗапасы.dt 2>&1 | tee /out/01-restore.log
+              "$IBCMD" infobase config check --data=/work/data --db-path=/work/db 2>&1 | tee /out/02-config-check-original.log
               test -s /work/db/1Cv8.1CD
               cp /work/db/1Cv8.1CD /work/portable/Vistell_ТоварныеЗапасы_ИБ/1Cv8.1CD
               chmod -R a+rwX /work /out
@@ -78,84 +73,98 @@ jobs:
           unzip -q "$out/7349039_Файловая_ИБ_1С.zip" -d "$work/reopen"
           test -s "$work/reopen/Vistell_ТоварныеЗапасы_ИБ/1Cv8.1CD"
 
-      - name: Verify unpacked file infobase with thick client
+      - name: Check exact unpacked 1CD and run 14 tests
         shell: bash
         run: |
           set -euo pipefail
           base="$WORK/reopen/Vistell_ТоварныеЗапасы_ИБ"
-          rm -f "$WORK/tmp/7349039-verify.ok" "$WORK/tmp/file-verify.log" "$WORK/tmp/file-verify-stdout.log"
+          chmod -R 777 "$base" "$WORK/reopen-data" "$WORK/tmp"
 
           docker run --rm --entrypoint /bin/bash \
-            -v "$base:/ibase" -v "$WORK/tmp:/tmp" \
-            vistell-defense-client -lc '
+            -v "$base:/ibase" -v "$WORK/reopen-data:/data" -v "$OUT:/out" \
+            logobobah/onec-server11_xvfb:8.3.27.1508 -lc '
               set -euo pipefail
-              export HOME=/tmp/home-file
-              export TMPDIR=/tmp
-              mkdir -p "$HOME"
-              export DISPLAY=:91
-              Xvfb :91 -screen 0 1440x900x24 >/tmp/xvfb-file.log 2>&1 &
-              xp=$!
-              sleep 2
-              C=/opt/1cv8/x86_64/8.3.27.1508/1cv8
-              ls -l "$C" || true
-              timeout 240s "$C" ENTERPRISE /F "/ibase" /Cverify-vistell \
-                /DisableStartupDialogs /DisableStartupMessages /Out/tmp/file-verify.log \
-                >/tmp/file-verify-stdout.log 2>&1 || true
-              kill "$xp" >/dev/null 2>&1 || true
-              chmod -R a+rwX /tmp /ibase 2>/dev/null || true
+              IBCMD=/opt/1cv8/x86_64/8.3.27.1508/ibcmd
+              "$IBCMD" infobase config check --data=/data --db-path=/ibase 2>&1 | tee /out/04-config-check-unpacked.log
             '
 
-          cp "$WORK/tmp/file-verify.log" "$OUT/04-file-client.log" 2>/dev/null || true
-          cp "$WORK/tmp/file-verify-stdout.log" "$OUT/04-file-client-stdout.log" 2>/dev/null || true
-          if [ ! -s "$WORK/tmp/7349039-verify.ok" ]; then
-            echo "FILE_MARKER_MISSING"
-            cat "$OUT/04-file-client-stdout.log" 2>/dev/null || true
-            cat "$OUT/04-file-client.log" 2>/dev/null || true
-            exit 1
-          fi
-          cp "$WORK/tmp/7349039-verify.ok" "$OUT/05-file-functional-acceptance.txt"
-          for marker in TEST_DATA INITIAL_BALANCES DEFICIT_DETECTION RECOMMENDED_PURCHASE FULL_RECEIPT PARTIAL_RECEIPT DISCREPANCY EXPENSE_POSTING NEGATIVE_BALANCE_BLOCKED INVENTORY_ADJUSTMENT REPOST_NO_DUPLICATION STOCK_REPORT DEFICIT_REPORT PURCHASE_REPORT; do
-            grep -q "$marker=PASS" "$OUT/05-file-functional-acceptance.txt" || {
-              echo "FILE_MISSING_MARKER=$marker"; exit 1;
-            }
-          done
-          echo "FILE_MODE_14_TESTS=PASS" | tee "$OUT/defense-status.txt"
+          docker run -d --name vistell-defense-ibsrv --network host \
+            --entrypoint /opt/1cv8/x86_64/8.3.27.1508/ibsrv \
+            -v "$base:/ibase" -v "$WORK/reopen-data:/data" \
+            logobobah/onec-server11_xvfb:8.3.27.1508 \
+            --data=/data --db-path=/ibase >/dev/null
 
-      - name: Form three reports in unpacked file infobase
+          for i in $(seq 1 60); do
+            docker logs vistell-defense-ibsrv 2>&1 | tee "$OUT/05-ibsrv-unpacked.log" | grep -qi ready && break
+            docker inspect -f '{{.State.Running}}' vistell-defense-ibsrv 2>/dev/null | grep -q true || { docker logs vistell-defense-ibsrv; exit 1; }
+            sleep 2
+          done
+
+          rm -f "$WORK/tmp/7349039-verify.ok"
+          docker run --rm --network host --entrypoint /bin/bash \
+            -v "$WORK/tmp:/tmp" vistell-defense-client -lc '
+              set -euo pipefail
+              export HOME=/tmp/home-verify
+              mkdir -p "$HOME"
+              export DISPLAY=:91
+              Xvfb :91 -screen 0 1440x900x24 >/tmp/xvfb-verify.log 2>&1 &
+              xp=$!
+              sleep 2
+              C=/opt/1cv8/x86_64/8.3.27.1508/1cv8c
+              timeout 240s "$C" ENTERPRISE "/WShttp://127.0.0.1:8314" /Cverify-vistell \
+                /DisableStartupDialogs /DisableStartupMessages /Out/tmp/verify.log || true
+              kill "$xp" >/dev/null 2>&1 || true
+              test -s /tmp/7349039-verify.ok
+              chmod -R a+rwX /tmp 2>/dev/null || true
+            '
+
+          cp "$WORK/tmp/7349039-verify.ok" "$OUT/06-unpacked-functional-acceptance.txt"
+          cp "$WORK/tmp/verify.log" "$OUT/06-unpacked-client.log" 2>/dev/null || true
+          for marker in TEST_DATA INITIAL_BALANCES DEFICIT_DETECTION RECOMMENDED_PURCHASE FULL_RECEIPT PARTIAL_RECEIPT DISCREPANCY EXPENSE_POSTING NEGATIVE_BALANCE_BLOCKED INVENTORY_ADJUSTMENT REPOST_NO_DUPLICATION STOCK_REPORT DEFICIT_REPORT PURCHASE_REPORT; do
+            grep -q "$marker=PASS" "$OUT/06-unpacked-functional-acceptance.txt" || { echo "UNPACKED_MISSING_MARKER=$marker"; exit 1; }
+          done
+          echo "UNPACKED_1CD_CONFIG_CHECK=PASS" | tee "$OUT/defense-status.txt"
+          echo "UNPACKED_1CD_14_TESTS=PASS" | tee -a "$OUT/defense-status.txt"
+
+      - name: Form three reports from exact unpacked 1CD
         shell: bash
         run: |
           set -euo pipefail
-          base="$WORK/reopen/Vistell_ТоварныеЗапасы_ИБ"
+          terminate_sessions() {
+            docker exec vistell-defense-ibsrv /opt/1cv8/x86_64/8.3.27.1508/ibcmd --pid=1 session list > "$OUT/sessions.txt" 2>&1 || true
+            while read -r sid; do
+              [ -n "$sid" ] || continue
+              docker exec vistell-defense-ibsrv /opt/1cv8/x86_64/8.3.27.1508/ibcmd --pid=1 session terminate --session="$sid" >> "$OUT/session-terminate.txt" 2>&1 || true
+            done < <(sed -nE 's/^[[:space:]]*session[[:space:]]*:[[:space:]]*([^[:space:]]+).*$/\1/p' "$OUT/sessions.txt")
+            sleep 2
+          }
 
           capture() {
             param="$1"; file="$2"; disp="$3"
-            docker run --rm --entrypoint /bin/bash \
-              -v "$base:/ibase" -v "$WORK/tmp:/tmp" \
-              vistell-defense-client -lc "
+            terminate_sessions
+            docker run --rm --network host --entrypoint /bin/bash \
+              -v "$WORK/tmp:/tmp" vistell-defense-client -lc "
                 set -euo pipefail
                 export HOME=/tmp/home-$param
-                export TMPDIR=/tmp
                 mkdir -p \"\$HOME\"
                 export DISPLAY=:$disp
                 Xvfb :$disp -screen 0 1440x900x24 >/tmp/xvfb-$param.log 2>&1 &
                 xp=\$!
                 sleep 2
-                C=/opt/1cv8/x86_64/8.3.27.1508/1cv8
-                \"\$C\" ENTERPRISE /F \"/ibase\" \"/C$param\" \
-                  /DisableStartupDialogs /DisableStartupMessages \"/Out/tmp/$param.log\" &
+                C=/opt/1cv8/x86_64/8.3.27.1508/1cv8c
+                \"\$C\" ENTERPRISE \"/WShttp://127.0.0.1:8314\" \"/C$param\" /DisableStartupDialogs /DisableStartupMessages \"/Out/tmp/$param.log\" &
                 p=\$!
                 sleep 18
                 xdotool mousemove 505 238 click 1
                 sleep 10
                 scrot \"/tmp/$file\"
                 kill \"\$p\" >/dev/null 2>&1 || true
-                pkill -9 -x 1cv8 >/dev/null 2>&1 || true
+                pkill -9 -x 1cv8c >/dev/null 2>&1 || true
                 kill \"\$xp\" >/dev/null 2>&1 || true
-                chmod -R a+rwX /tmp /ibase 2>/dev/null || true
+                chmod -R a+rwX /tmp 2>/dev/null || true
               "
-            cp "$WORK/tmp/$file" "$OUT/$file"
-            test -s "$OUT/$file"
-            sleep 2
+            cp "$WORK/tmp/$file" "$OUT/screenshots/$file"
+            test -s "$OUT/screenshots/$file"
           }
 
           capture shot-stock-report 01-stock-report.png 92
@@ -166,20 +175,20 @@ jobs:
           import os
           from pathlib import Path
           from PIL import Image, ImageStat
-          root=Path(os.environ["OUT"])
-          for p in sorted(root.glob("0*-report.png")):
+          root=Path(os.environ["OUT"])/"screenshots"
+          for p in sorted(root.glob("*.png")):
               im=Image.open(p).convert("L")
               mean=ImageStat.Stat(im).mean[0]
               lo,hi=im.getextrema()
               print(f"{p.name}: mean={mean:.2f}; range={lo}-{hi}")
               if hi < 80 or mean < 5:
                   raise SystemExit(f"BLACK_OR_EMPTY={p.name}")
-          print("FILE_MODE_3_REPORTS=PASS")
+          print("UNPACKED_1CD_3_REPORTS=PASS")
           PY
 
-          echo "FILE_MODE_3_REPORTS=PASS" >> "$OUT/defense-status.txt"
-          sha256sum "$WORK/portable/Vistell_ТоварныеЗапасы_ИБ/1Cv8.1CD" \
-            "$OUT/7349039_Файловая_ИБ_1С.zip" | tee "$OUT/sha256.txt"
+          echo "UNPACKED_1CD_3_REPORTS=PASS" | tee -a "$OUT/defense-status.txt"
+          sha256sum "$WORK/portable/Vistell_ТоварныеЗапасы_ИБ/1Cv8.1CD" "$OUT/7349039_Файловая_ИБ_1С.zip" | tee "$OUT/sha256.txt"
+          docker rm -f vistell-defense-ibsrv >/dev/null 2>&1 || true
 
       - name: Upload portable file infobase
         uses: actions/upload-artifact@v4
