@@ -15,6 +15,7 @@ png = os.path.join(out_dir, "950920_Схема_исправлено.png")
 with open(payload_path, "rt", encoding="utf-8") as f:
     geom = json.loads(gzip.decompress(base64.b64decode(f.read().strip())).decode("utf-8"))
 
+print("REVISION2_CT_FIX", "QCB1_QCB2", flush=True)
 print("GEOMETRY_COUNTS", {k: len(v) for k, v in geom.items()}, flush=True)
 
 app = ksapi.GetKompas()
