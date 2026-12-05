@@ -97,6 +97,25 @@ for xc, yc, r in geom["circles"]:
     ci.SetXc(xc); ci.SetYc(yc); ci.SetRadius(r); ci.SetStyle(style_normal); ci.Update()
     created_circles.append(ci)
 
+# STO 56947007-29.240.30.047-2010, scheme 110-9, item 15:
+# current transformers are required in every connection and in the sectional
+# breaker circuit. The original drawing omitted CT symbols at QCB1 and QCB2.
+# Existing one-line CT symbol = three 1.65 mm circles tangent to the conductor.
+def add_horizontal_ct(x0, y_conductor):
+    for dx in (0.0, 3.0, 6.0):
+        ci = dc.GetCircles().Add()
+        ci.SetXc(x0 + dx)
+        ci.SetYc(y_conductor - 1.65)
+        ci.SetRadius(1.65)
+        ci.SetStyle(style_normal)
+        ci.Update()
+        created_circles.append(ci)
+
+# QCB1 sectional breaker, 110 kV bus coupler.
+add_horizontal_ct(458.0, 448.0)
+# QCB2 sectional breaker, 6.3 kV bus coupler.
+add_horizontal_ct(458.0, 215.0)
+
 text_failures = []
 for x, y, txt, h, align, angle in geom["texts"]:
     try:
