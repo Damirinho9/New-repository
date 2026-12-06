@@ -34,7 +34,7 @@ SRC.rename(HIDDEN_SRC)
 if BASE.exists():
     BASE.rename(HIDDEN_BASE)
 try:
-    a3d=PORT/"7338048_Механизм_Сборка_ANIMATION.a3d"
+    a3d=PORT/"7338048_Механизм_Сборка.a3d"
     doc=req(docs.Open(str(a3d),True,False),"open portable animation A3D")
     req(doc.GetDocumentType()==c.ksDocumentAssembly,"portable wrong document type")
     d3=req(ksapi.IKompasDocument3D(doc),"portable I3D")
