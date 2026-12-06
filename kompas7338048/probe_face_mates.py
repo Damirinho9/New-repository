@@ -1,0 +1,118 @@
+from __future__ import annotations
+import pathlib, shutil, time, json, os
+import ksapi
+from constants import constants as c
+from constants3d import constants as c3d
+
+BASE=pathlib.Path("native7338048/7338048_Механизм_Сборка.a3d").resolve()
+TMP=pathlib.Path("face_mate_probe").resolve()
+TMP.mkdir(exist_ok=True)
+
+def req(v,msg):
+    if v is None or (isinstance(v,bool) and not v): raise RuntimeError(msg)
+    return v
+
+app=None
+for _ in range(60):
+    app=ksapi.GetKompas()
+    if app is not None: break
+    time.sleep(1)
+req(app,"KOMPAS API")
+docs=req(app.GetDocuments(),"docs")
+
+def desc(obj):
+    rec={"type":type(obj).__name__}
+    for m in ("GetName","GetModelObjectType"):
+        try: rec[m]=getattr(obj,m)()
+        except Exception: pass
+    try:
+        part=obj.GetPart()
+        rec["part_file"]=os.path.basename(part.GetFileName())
+        rec["part_name"]=part.GetName()
+    except Exception: pass
+    try:
+        f=ksapi.IFace(obj)
+        rec.update({"face":True,"cylinder":bool(f.IsCylinder()),"radius":float(f.GetRadius()),"area":float(f.GetArea())})
+    except Exception:
+        rec["face"]=False
+    return rec
+
+p=TMP/"face_probe.a3d"
+shutil.copy2(BASE,p)
+doc=req(docs.Open(str(p),True,False),"open")
+d3=req(ksapi.IKompasDocument3D(doc),"I3D")
+top=req(d3.GetTopPart(),"top")
+parts=top.GetParts()
+shaft1=parts.GetPart(0); gear2=parts.GetPart(1); wheel4=parts.GetPart(3); shaft5=parts.GetPart(4)
+
+# Probe points on the coincident cylindrical surfaces, away from end edges.
+points={
+    "pair1":(10.0,0.0,5.0),
+    "pair4":(96.0,0.0,5.0),
+}
+found={}
+for key,pt in points.items():
+    arr=top.FindObjectsByPoint(pt[0],pt[1],pt[2],False)
+    recs=[]
+    objs=[]
+    for obj in arr:
+        d=desc(obj); recs.append(d)
+        if d.get("face") and d.get("cylinder"):
+            objs.append((obj,d))
+    print("POINT_OBJECTS",key,pt,json.dumps(recs,ensure_ascii=False),flush=True)
+    found[key]=objs
+
+def face_for(items,basename,radius=10.0):
+    for obj,d in items:
+        if d.get("part_file")==basename and abs(float(d.get("radius",-999))-radius)<0.2:
+            return ksapi.IFace(obj)
+    raise RuntimeError(f"face not found {basename} in {[d for _,d in items]}")
+
+f_gear2=face_for(found["pair1"],"7338048_Шестерня_2_z25_m4.m3d")
+f_shaft1=face_for(found["pair1"],"7338048_Вал_1_ведущий.m3d")
+f_wheel4=face_for(found["pair4"],"7338048_Колесо_4_z18_m4.m3d")
+f_shaft5=face_for(found["pair4"],"7338048_Вал_5_ведомый.m3d")
+print("FACES_SELECTED",
+      "gear2",f_gear2.GetRadius(),
+      "shaft1",f_shaft1.GetRadius(),
+      "wheel4",f_wheel4.GetRadius(),
+      "shaft5",f_shaft5.GetRadius(),flush=True)
+
+mates=d3.GetMateConstraints()
+def add_conc(a,b,label):
+    q=req(mates.Add(c3d.mc_Concentric),"add "+label)
+    q.SetBaseObject1(a); q.SetBaseObject2(b); q.SetName(label)
+    req(q.Update(),"update "+label)
+    print("CONC",label,"valid",q.IsValid(),flush=True)
+    return q
+add_conc(f_gear2,f_shaft1,"face_gear2_shaft1")
+add_conc(f_wheel4,f_shaft5,"face_wheel4_shaft5")
+req(top.RebuildModel(True),"rebuild face concentric")
+
+def test_rr(axis_mode):
+    raw=req(mates.Add(c3d.mc_Transmission),"add rr")
+    tr=req(ksapi.IMate3DTransmission(raw),"cast rr")
+    tr.SetBaseObject1(gear2); tr.SetBaseObject2(wheel4)
+    tr.SetMotionType1(c3d.ksMMotionRotation); tr.SetMotionType2(c3d.ksMMotionRotation)
+    if axis_mode=="faces":
+        tr.SetRotationAxis1(f_gear2); tr.SetRotationAxis2(f_wheel4)
+    else:
+        tr.SetRotationAxis1(gear2.GetDefaultObject(c3d.o3d_axisOZ))
+        tr.SetRotationAxis2(wheel4.GetDefaultObject(c3d.o3d_axisOZ))
+    tr.SetScale(18.0,25.0); tr.SetDirection1(True); tr.SetDirection2(False)
+    ok=tr.Update()
+    rec={"mode":axis_mode,"update":bool(ok),"valid":bool(tr.IsValid()),
+         "scale1":tr.GetScale1(),"scale2":tr.GetScale2()}
+    print("FACE_RR",json.dumps(rec),flush=True)
+    return rec
+
+# Test one mode per fresh mate; if first invalid it stays in collection, so run
+# component-axis mode first and report. Face-axis mode is only attempted if first invalid.
+r1=test_rr("component_axes")
+valid=r1["valid"]
+if not valid:
+    r2=test_rr("faces")
+    valid=r2["valid"]
+req(valid,"face-based positioning still invalidates RR")
+print("RESULT=7338048_FACE_MATE_RR_PASS",flush=True)
+doc.Close(c.kdDoNotSaveChanges)
