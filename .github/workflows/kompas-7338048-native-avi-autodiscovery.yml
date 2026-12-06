@@ -109,6 +109,7 @@ jobs:
           export K733_FRAMES_DIR="$GITHUB_WORKSPACE/video7338048/frames"
           export K733_AVI_PATH="$GITHUB_WORKSPACE/video7338048/7338048_Анимация_КОМПАС.avi"
           export K733_FPS=25
+          export K733_AUTORUN=1
           unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy || true
 
           mkdir -p "$XDG_CONFIG_HOME/ascon/KOMPAS-3D Study/25" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D/25"
@@ -120,7 +121,7 @@ jobs:
           Xtigervnc :99 -geometry 1920x1080 -depth 24 -SecurityTypes None -localhost yes -rfbport 5999 >logs/xvnc.out 2>logs/xvnc.err &
           XV=$!; sleep 3; export DISPLAY=:99
           openbox >logs/openbox.out 2>logs/openbox.err & OB=$!; sleep 2
-          dbus-run-session -- env HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" DISPLAY=:99 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 LD_LIBRARY_PATH="$BIN" K733_FRAMES_DIR="$K733_FRAMES_DIR" K733_AVI_PATH="$K733_AVI_PATH" K733_FPS="$K733_FPS" "$BIN/kStudy" -automation >logs/study.out 2>logs/study.err &
+          dbus-run-session -- env HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" DISPLAY=:99 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 LD_LIBRARY_PATH="$BIN" K733_FRAMES_DIR="$K733_FRAMES_DIR" K733_AVI_PATH="$K733_AVI_PATH" K733_FPS="$K733_FPS" K733_AUTORUN="$K733_AUTORUN" "$BIN/kStudy" -automation >logs/study.out 2>logs/study.err &
           sleep 3
           KP=$(pgrep -x kStudy | head -1 || true); test -n "$KP"
           trap 'kill "$KP" "$OB" "$XV" 2>/dev/null || true' EXIT
