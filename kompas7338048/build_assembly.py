@@ -41,7 +41,11 @@ def main():
         q.SetFixed(False)
         pl = lib.req(q.GetPlacement(), f"placement {filename}")
         lib.req(pl.SetOrigin(float(xyz[0]), float(xyz[1]), float(xyz[2])), f"origin {filename}")
-        lib.req(q.UpdatePlacement(True), f"update placement {filename}")
+        try:
+            upd = q.UpdatePlacement(True)
+            print("PLACEMENT_UPDATE", filename, upd, xyz, flush=True)
+        except Exception as e:
+            print("PLACEMENT_UPDATE_EXCEPTION", filename, repr(e), xyz, flush=True)
         q.SetFixed(bool(fixed))
 
     lib.req(top.RebuildModel(True), "assembly rebuild")
