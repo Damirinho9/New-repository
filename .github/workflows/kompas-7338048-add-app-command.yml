@@ -1,0 +1,47 @@
+name: KOMPAS 7338048 Add Application command ID probe
+
+on:
+  push:
+    branches: [kompas-7338048-animation-native]
+    paths:
+      - 'kompas7338048/add-app-command-trigger.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect official SDK command enums
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p logs
+          echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
+          echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get -o Acquire::Retries=8 update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ascon-kompas-sdk-v25 ascon-kompas3d-v25
+          grep -RIna -E 'Add.*App|App.*Add|Application|Configurator|Config.*App|Load.*App|APP_'             /opt/ascon/kompas3d-v25/SDK/KsAPI/Include /opt/ascon/kompas3d-v25/Bin/constants.py             | head -n 4000 | tee logs/add-app-enum-hits.txt || true
+          PYTHONPATH=/opt/ascon/kompas3d-v25/Bin python3 - <<'PY' | tee logs/python-constants.txt
+          from constants import constants as c
+          for n in sorted(dir(c)):
+              low=n.lower()
+              if any(t in low for t in ('app','application','config','library','lib')):
+                  try:
+                      v=getattr(c,n)
+                      if isinstance(v,(int,str,bool,float)):
+                          print(n,repr(v))
+                  except Exception:
+                      pass
+          PY
+          echo RESULT=7338048_ADD_APP_COMMAND_ID_PROBE_PASS | tee logs/result.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7338048-add-app-command-id
+          path: logs/
+          if-no-files-found: warn
