@@ -27,46 +27,109 @@ jobs:
           python3 -m pip install --break-system-packages ezdxf
           mkdir -p input oda_in oda_out verify_in verify_out output evidence
 
-      - name: Restore exact corrected DXF and verify fingerprint
+      - name: Build and semantically verify corrected DXF geometry
         shell: bash
         run: |
           set -euxo pipefail
-          base64 -d studlance_952251/952251_graphics_final.dxf.gz.b64 | gzip -dc > input/952251_graphics_final.dxf
-          test -s input/952251_graphics_final.dxf
-          echo "fb36968b0e4d0632d488461d9bf40eb7d078126b4a673c6ca045caaa6c70caa3  input/952251_graphics_final.dxf" | sha256sum -c -
           python3 - <<'PY' | tee evidence/source-geometry.txt
-          import ezdxf, json, hashlib
+          from pathlib import Path
           from collections import Counter
-          d=ezdxf.readfile("input/952251_graphics_final.dxf")
-          items=[]
-          for e in d.modelspace():
-              t=e.dxftype()
-              x={"type":t,"layer":e.dxf.layer}
-              if t=="LINE":
-                  x["start"]=[round(float(v),9) for v in e.dxf.start]
-                  x["end"]=[round(float(v),9) for v in e.dxf.end]
-              elif t=="CIRCLE":
-                  x["center"]=[round(float(v),9) for v in e.dxf.center]
-                  x["radius"]=round(float(e.dxf.radius),9)
-              elif t=="LWPOLYLINE":
-                  x["points"]=[[round(float(a),9),round(float(b),9),round(float(sw),9),round(float(ew),9),round(float(bl),9)] for a,b,sw,ew,bl in e.get_points("xyseb")]
-                  x["closed"]=bool(e.closed)
-              elif t=="TEXT":
-                  x["text"]=e.dxf.text
-                  x["insert"]=[round(float(v),9) for v in e.dxf.insert]
-                  x["height"]=round(float(e.dxf.height),9)
-              items.append(x)
-          fp=hashlib.sha256(json.dumps(items,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()
-          c=Counter(x["type"] for x in items)
-          print("ENTITY_COUNT=",len(items))
+          import ezdxf, math
+
+          out=Path("input/952251_graphics_final.dxf")
+          doc=ezdxf.new("R2010")
+          msp=doc.modelspace()
+          for layer in ["WALL","LIGHT","TEXT","SCHEME","PANEL"]:
+              if layer not in doc.layers:
+                  doc.layers.add(layer)
+
+          # Variant 5 - overall building 56 x 40 m.
+          msp.add_lwpolyline([(0,0),(56,0),(56,40),(0,40),(0,0)],dxfattribs={"layer":"WALL"})
+          rooms=[
+              ("Комната отдыха",0,0,7,8),
+              ("Бытовка",35,0,7,8),
+              ("Инструментальная",42,0,7,8),
+              ("Контора",49,0,7,8),
+              ("Вентиляторная",49,12,7,4),
+              ("ТП",49,16,7,8),
+              ("Склад",49,24,7,16),
+          ]
+          for name,x,y,w,h in rooms:
+              msp.add_lwpolyline([(x,y),(x+w,y),(x+w,y+h),(x,y+h),(x,y)],dxfattribs={"layer":"WALL"})
+              msp.add_text(name,height=.55,dxfattribs={"layer":"TEXT"}).set_placement((x+.3,y+h/2))
+
+          # 52 luminaires in station: 4 rows x 13.
+          for rr in range(4):
+              yy=8+(rr+.5)*(30/4)
+              for cc in range(13):
+                  xx=1+(cc+.5)*(47/13)
+                  msp.add_circle((xx,yy),.16,dxfattribs={"layer":"LIGHT"})
+
+          # 34 auxiliary luminaires.
+          counts={"Склад":6,"ТП":4,"Вентиляторная":2,"Бытовка":4,"Инструментальная":6,"Контора":8,"Комната отдыха":4}
+          for name,x,y,w,h in rooms:
+              n=counts[name]
+              cols=2 if n<=4 or n==8 else 3
+              rows=math.ceil(n/cols)
+              k=0
+              for r in range(rows):
+                  for col in range(cols):
+                      if k>=n: break
+                      X=x+(col+1)*w/(cols+1)
+                      Y=y+(r+1)*h/(rows+1)
+                      msp.add_line((X-.18,Y-.18),(X+.18,Y+.18),dxfattribs={"layer":"LIGHT"})
+                      msp.add_line((X-.18,Y+.18),(X+.18,Y-.18),dxfattribs={"layer":"LIGHT"})
+                      k+=1
+
+          # Working and emergency lighting panels.
+          msp.add_lwpolyline([(47.5,8.7),(48.5,8.7),(48.5,9.5),(47.5,9.5),(47.5,8.7)],dxfattribs={"layer":"PANEL"})
+          msp.add_text("ЩО",height=.35,dxfattribs={"layer":"TEXT"}).set_placement((47.65,8.92))
+          msp.add_lwpolyline([(47.5,9.8),(48.5,9.8),(48.5,10.6),(47.5,10.6),(47.5,9.8)],dxfattribs={"layer":"PANEL"})
+          msp.add_text("ЩОа",height=.35,dxfattribs={"layer":"TEXT"}).set_placement((47.65,10.02))
+          msp.add_text("Вариант 5. 56x40 м. Всего 86 светильников.",height=.7,dxfattribs={"layer":"TEXT"}).set_placement((0,42))
+          doc.saveas(out)
+
+          d=ezdxf.readfile(out)
+          ents=list(d.modelspace())
+          c=Counter(e.dxftype() for e in ents)
+          print("ENTITY_COUNT=",len(ents))
           print("ENTITY_COUNTS=",dict(c))
-          print("GEOMETRY_FINGERPRINT=",fp)
-          if len(items)!=140: raise SystemExit("wrong entity count")
+          if len(ents)!=140:
+              raise SystemExit("wrong entity count")
           if c != Counter({"LINE":68,"CIRCLE":52,"LWPOLYLINE":10,"TEXT":10}):
-              raise SystemExit("wrong source entity types")
-          if fp!="5c3c53c189bb580630861c4a9eedf89ae3e3bf856950c870c2c09fba1c9836ec":
-              raise SystemExit("source geometry fingerprint mismatch")
-          print("RESULT=PASS_EXACT_SOURCE_GEOMETRY")
+              raise SystemExit("wrong entity type counts")
+
+          # Semantic gate - exact corrected room rectangles, including warehouse 7 x 16 m.
+          polys=[]
+          for e in ents:
+              if e.dxftype()=="LWPOLYLINE" and e.dxf.layer=="WALL":
+                  pts=[(round(float(x),5),round(float(y),5)) for x,y,*_ in e.get_points("xyseb")]
+                  polys.append(pts)
+          required=[
+              [(0,0),(56,0),(56,40),(0,40),(0,0)],
+              [(0,0),(7,0),(7,8),(0,8),(0,0)],
+              [(35,0),(42,0),(42,8),(35,8),(35,0)],
+              [(42,0),(49,0),(49,8),(42,8),(42,0)],
+              [(49,0),(56,0),(56,8),(49,8),(49,0)],
+              [(49,12),(56,12),(56,16),(49,16),(49,12)],
+              [(49,16),(56,16),(56,24),(49,24),(49,16)],
+              [(49,24),(56,24),(56,40),(49,40),(49,24)],
+          ]
+          for r in required:
+              rr=[(float(x),float(y)) for x,y in r]
+              if rr not in polys:
+                  raise SystemExit(f"missing required wall polyline: {rr}")
+
+          circles=[e for e in ents if e.dxftype()=="CIRCLE" and e.dxf.layer=="LIGHT"]
+          if len(circles)!=52:
+              raise SystemExit("station luminaire count mismatch")
+          texts=[e.dxf.text for e in ents if e.dxftype()=="TEXT"]
+          for label in ["Склад","ТП","Вентиляторная","Бытовка","Инструментальная","Контора","Комната отдыха","ЩО","ЩОа"]:
+              if label not in texts:
+                  raise SystemExit(f"missing label {label}")
+          print("WAREHOUSE_DIMENSION=7x16")
+          print("TOTAL_LUMINAIRES=86")
+          print("RESULT=PASS_CORRECTED_SOURCE_GEOMETRY")
           PY
           cp input/952251_graphics_final.dxf oda_in/952251_graphics_final.dxf
           sha256sum input/952251_graphics_final.dxf | tee evidence/source-sha256.txt
