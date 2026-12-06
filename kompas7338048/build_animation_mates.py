@@ -90,8 +90,8 @@ def add_rr(name,p1,p2,z1,z2,dir1=True,dir2=False):
           "dir",tr.GetDirection1(),tr.GetDirection2(),flush=True)
     return tr
 
-m1=add_rr("TMM_Первая_ступень_25_18",gear2,wheel4,25,18,True,False)
-m2=add_rr("TMM_Вторая_ступень_27_59",pinion10,wheel3,27,59,True,False)
+m1=add_rr("TMM_Первая_ступень_18_25",gear2,wheel4,18,25,True,False)
+m2=add_rr("TMM_Вторая_ступень_59_27",pinion10,wheel3,59,27,True,False)
 
 def add_rl(name,rot_part,lin_part,radius_mm,dir1=True,dir2=False):
     raw=req(mates.Add(c3d.mc_Transmission),f"add {name}")
@@ -161,8 +161,8 @@ def has_rr(a,b):
         if abs(float(d.get("scale1",0))-a) < 1e-9 and abs(float(d.get("scale2",0))-b) < 1e-9 and d.get("axis1") and d.get("axis2") and d.get("direction1") != d.get("direction2"):
             return True
     return False
-req(has_rr(25.0,18.0),"first RR mate missing after reopen")
-req(has_rr(27.0,59.0),"second RR mate missing after reopen")
+req(has_rr(18.0,25.0),"first RR mate missing after reopen")
+req(has_rr(59.0,27.0),"second RR mate missing after reopen")
 rl = [d for d in details if d.get("type") == c3d.mc_Transmission and d.get("motion1") == c3d.ksMMotionRotation and d.get("motion2") == c3d.ksMMotionLinear]
 req(any(abs(float(d.get("scale1",0))-1.0)<1e-9 and abs(float(d.get("scale2",0))-50.0)<1e-9 and d.get("axis1") and d.get("trajectory2") for d in rl),
     "rotation-linear rack mate missing after reopen")
