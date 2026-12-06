@@ -110,3 +110,9 @@ def check_part(doc, label, min_bodies=1):
         req(b.IsSolid(), f"{label}: nonsolid")
     log("PART_OK", label, "bodies", len(bodies))
     return part
+
+
+def box(model, part, x0, y0, x1, y1, h, name, z_reverse=False):
+    with sketch(model, part.GetDefaultObject(c3d.o3d_planeXOY)) as (sk, dc):
+        add_rect(dc, x0, y0, x1, y1)
+    return extrude(model, sk, h, reverse=z_reverse, name=name)
