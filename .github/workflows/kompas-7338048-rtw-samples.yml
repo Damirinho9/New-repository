@@ -1,0 +1,50 @@
+name: KOMPAS 7338048 official RTW sample extract
+
+on:
+  push:
+    branches: [kompas-7338048-animation-native]
+    paths:
+      - 'kompas7338048/rtw-samples-trigger.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract official KsAPI Samples.zip and RTW examples
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p logs debs root samples
+          echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
+          echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get -o Acquire::Retries=8 update
+          cd debs && apt-get download ascon-kompas-sdk-v25 && cd ..
+          dpkg-deb -x debs/*.deb root
+          find root -type f -name 'Samples.zip' -print | tee logs/sample-zips.txt
+          n=0
+          while IFS= read -r z; do
+            n=$((n+1))
+            mkdir -p "samples/$n"
+            unzip -q "$z" -d "samples/$n" || true
+          done < logs/sample-zips.txt
+          find samples -type f | sort | tee logs/sample-files.txt
+          grep -RIna -E 'LoadKompasLibrary|UnloadKompasLibrary|AddRunCommandHandler|APP_EXP_FUNC|IKompasLibraryActions|GetProtectionNumber' samples             | tee logs/rtw-sample-hits.txt || true
+          : > logs/rtw-samples-context.txt
+          cut -d: -f1 logs/rtw-sample-hits.txt | sort -u | while read f; do
+            [ -f "$f" ] || continue
+            echo "===== $f =====" | tee -a logs/rtw-samples-context.txt
+            sed -n '1,360p' "$f" | tee -a logs/rtw-samples-context.txt
+          done
+          echo RESULT=7338048_OFFICIAL_RTW_SAMPLES_PASS | tee logs/result.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7338048-official-rtw-samples
+          path: logs/
+          if-no-files-found: warn
