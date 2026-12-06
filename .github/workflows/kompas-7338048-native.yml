@@ -140,12 +140,18 @@ jobs:
           python3 -u kompas7338048/build_drawings.py | tee logs/build-drawings.txt
           grep -q 'RESULT=7338048_DRAWINGS_PASS' logs/build-drawings.txt
 
+          python3 -u kompas7338048/build_analysis_drawings.py | tee logs/build-analysis-drawings.txt
+          grep -q 'RESULT=7338048_ANALYSIS_DRAWINGS_PASS' logs/build-analysis-drawings.txt
+
+          python3 -u kompas7338048/probe_mates_animation.py | tee logs/probe-mates-animation.txt
+          grep -q 'RESULT=7338048_MATES_ANIMATION_PROBE_PASS' logs/probe-mates-animation.txt
+
           python3 -u kompas7338048/verify_native.py | tee logs/verify-native.txt
           grep -q 'RESULT=7338048_NATIVE_VERIFY_PASS' logs/verify-native.txt
 
           test "$(find native7338048 -maxdepth 1 -type f -name '*.m3d' | wc -l)" -eq 10
           test "$(find native7338048 -maxdepth 1 -type f -name '*.a3d' | wc -l)" -eq 1
-          test "$(find native7338048 -maxdepth 1 -type f -name '*.cdw' | wc -l)" -eq 2
+          test "$(find native7338048 -maxdepth 1 -type f -name '*.cdw' | wc -l)" -eq 7
           test -s native7338048/7338048_native_manifest.json
           grep -q '"portable_copy_rebuild": true' native7338048/7338048_native_manifest.json
 
