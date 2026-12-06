@@ -53,22 +53,48 @@ jobs:
           test -f /opt/ascon/kompas3d-v25/Libs/IFCTools/IFCTools.xml
           python3 - <<'PY'
           from pathlib import Path
+          import re
+          # UI description: use the proven schema of an installed ASCON app.
           src=Path('/opt/ascon/kompas3d-v25/Libs/IFCTools/IFCTools.xml')
           txt=src.read_text(encoding='utf-16')
           txt=txt.replace('APP_IFCTools','APP_7338048NativeAvi')
           txt=txt.replace('IFCTools','7338048NativeAvi')
-          # Keep the proven XML schema, but give our app a distinct visible title.
-          import re
           txt=re.sub(r'title="[^"]*"', 'title="7338048 Native AVI"', txt, count=1)
           Path('/tmp/7338048NativeAvi.xml').write_text(txt,encoding='utf-16')
-          print(txt[:1200])
+
+          # Native kit registration: exact structure used by
+          # ascon-kompas-IfcConverter.kit.config in the official Linux package.
+          kit='''<?xml version="1.0" encoding="utf-16"?>
+          <Kit_Config>
+            <PreDefTexts uid="49CD1D64-6334-440A-97F4-171A98F5D8F5"/>
+            <Version>1.0</Version>
+            <Windows>
+              <Groups>
+                <Group>
+                  <Application libType="lbt_rtw_ocx" path="7338048NativeAvi\\lib7338048NativeAvi.rtw" id="APP_7338048NativeAvi" libName="7338048NativeAvi" displayName="7338048 Native AVI" autostart="true"/>
+                </Group>
+              </Groups>
+            </Windows>
+            <Linux>
+              <Groups>
+                <Group>
+                  <Application libType="lbt_rtw_ocx" path="7338048NativeAvi/lib7338048NativeAvi.rtw" id="APP_7338048NativeAvi" libName="7338048NativeAvi" displayName="7338048 Native AVI" autostart="true"/>
+                </Group>
+              </Groups>
+            </Linux>
+          </Kit_Config>
+          '''
+          Path('/tmp/ascon-7338048-NativeAvi.kit.config').write_text(kit,encoding='utf-16')
+          print(kit)
           PY
           sudo mkdir -p "$APPDIR"
           sudo cp /tmp/lib7338048NativeAvi.rtw "$APPDIR/lib7338048NativeAvi.rtw"
           sudo cp /tmp/7338048NativeAvi.xml "$APPDIR/7338048NativeAvi.xml"
+          sudo cp /tmp/ascon-7338048-NativeAvi.kit.config /etc/ascon/KOMPAS-3D/25/ascon-7338048-NativeAvi.kit.config
           sudo chmod 755 "$APPDIR/lib7338048NativeAvi.rtw"
-          sudo chmod 644 "$APPDIR/7338048NativeAvi.xml"
+          sudo chmod 644 "$APPDIR/7338048NativeAvi.xml" /etc/ascon/KOMPAS-3D/25/ascon-7338048-NativeAvi.kit.config
           find "$APPDIR" -maxdepth 1 -type f -ls
+          ls -l /etc/ascon/KOMPAS-3D/25/*.kit.config
           file "$APPDIR/lib7338048NativeAvi.rtw"
 
       - name: Start KOMPAS and run auto-discovered native AVI application
