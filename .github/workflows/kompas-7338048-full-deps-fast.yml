@@ -1,0 +1,38 @@
+name: KOMPAS 7338048 full package deps fast
+
+on:
+  push:
+    branches: [kompas-7338048-animation-native]
+    paths:
+      - 'kompas7338048/full-deps-trigger.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect official ASCON full package dependencies
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p logs
+          echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
+          echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get -o Acquire::Retries=8 update
+          apt-cache show ascon-kompas3d-study-v25-full | tee logs/show.txt
+          apt-cache depends --recurse --important ascon-kompas3d-study-v25-full | tee logs/deps-recursive.txt
+          apt-cache depends ascon-kompas3d-study-v25-full | tee logs/deps-direct.txt
+          apt-cache search ascon | grep -Ei 'anim|mechan|motion|kompas3d.*v25' | tee logs/ascon-animation-package-candidates.txt || true
+          grep -Ei 'anim|mechan|motion|library|plugin|прилож|механ' logs/deps-recursive.txt logs/deps-direct.txt logs/ascon-animation-package-candidates.txt | tee logs/relevant.txt || true
+          echo RESULT=7338048_FULL_DEPS_FAST_PASS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7338048-full-deps-fast
+          path: logs/
+          if-no-files-found: warn
