@@ -189,9 +189,11 @@ jobs:
           xdotool key ctrl+o
           sleep 5
           import -display :99 -window root evidence/00_component_eula.png || true
-          xdotool mousemove --sync 1035 842
-          xdotool click 1
+          xdotool windowactivate --sync "$MAIN"
+          xdotool windowfocus --sync "$MAIN"
+          xdotool key Return
           sleep 4
+          import -display :99 -window root evidence/00b_after_component_eula_enter.png || true
 
           # Now request Open again - this time the KOMPAS-Graphic module is initialized.
           xdotool windowactivate --sync "$MAIN"
