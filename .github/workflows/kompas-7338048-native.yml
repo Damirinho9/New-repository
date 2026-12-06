@@ -4,8 +4,7 @@ on:
   push:
     branches: [kompas-7338048-native]
     paths:
-      - 'kompas7338048/**'
-      - '.github/workflows/kompas-7338048-native.yml'
+      - 'kompas7338048/run-trigger.txt'
   workflow_dispatch:
 
 permissions:
