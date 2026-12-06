@@ -85,6 +85,8 @@ jobs:
           find "$APPDIR" -maxdepth 1 -type f -ls
           ls -l /etc/ascon/KOMPAS-3D/25/*.kit.config
           file "$APPDIR/lib7338048NativeAvi.rtw"
+          ldd "$APPDIR/lib7338048NativeAvi.rtw" | tee /tmp/native-avi-ldd.txt
+          grep -q 'libc++.so' /tmp/native-avi-ldd.txt
           ldd "$APPDIR/lib7338048NativeAvi.rtw" | tee /tmp/native-rtw-ldd.txt
           grep -q "libc++.so" /tmp/native-rtw-ldd.txt
           ! grep -q "libstdc++.so" /tmp/native-rtw-ldd.txt
