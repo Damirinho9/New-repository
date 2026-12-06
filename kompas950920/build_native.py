@@ -15,7 +15,7 @@ png = os.path.join(out_dir, "950920_Схема_исправлено.png")
 with open(payload_path, "rt", encoding="utf-8") as f:
     geom = json.loads(gzip.decompress(base64.b64decode(f.read().strip())).decode("utf-8"))
 
-print("REVISION2_CT_FIX", "QCB1_QCB2_FINAL", flush=True)
+print("REVISION3_CT_UGO_FIX", "SOURCE_SAMPLE_STYLE", flush=True)
 print("GEOMETRY_COUNTS", {k: len(v) for k, v in geom.items()}, flush=True)
 
 app = ksapi.GetKompas()
@@ -93,29 +93,86 @@ for x1, y1, x2, y2, sty in geom["lines"]:
     created_lines.append(s)
 
 created_circles = []
+
+# The previous reconstruction represented current transformers as three
+# tangent circles. That is not the UGO used in the supplied RGR example.
+# Remove those placeholders and draw a compact three-phase CT set with
+# winding loops, following the graphical convention in the source sample.
+ct_raw = []
 for xc, yc, r in geom["circles"]:
+    if abs(r - 1.65) < 0.05:
+        ct_raw.append((float(xc), float(yc)))
+        continue
     ci = dc.GetCircles().Add()
     ci.SetXc(xc); ci.SetYc(yc); ci.SetRadius(r); ci.SetStyle(style_normal); ci.Update()
     created_circles.append(ci)
 
-# STO 56947007-29.240.30.047-2010, scheme 110-9, item 15:
-# current transformers are required in every connection and in the sectional
-# breaker circuit. The original drawing omitted CT symbols at QCB1 and QCB2.
-# Existing one-line CT symbol = three 1.65 mm circles tangent to the conductor.
-def add_horizontal_ct(x0, y_conductor):
-    for dx in (0.0, 3.0, 6.0):
-        ci = dc.GetCircles().Add()
-        ci.SetXc(x0 + dx)
-        ci.SetYc(y_conductor - 1.65)
-        ci.SetRadius(1.65)
-        ci.SetStyle(style_normal)
-        ci.Update()
-        created_circles.append(ci)
+def add_seg(x1, y1, x2, y2):
+    q = dc.GetLineSegments().Add()
+    q.SetX1(float(x1)); q.SetY1(float(y1)); q.SetX2(float(x2)); q.SetY2(float(y2))
+    q.SetStyle(style_normal)
+    q.Update()
+    created_lines.append(q)
 
-# QCB1 sectional breaker, 110 kV bus coupler.
-add_horizontal_ct(458.0, 448.0)
-# QCB2 sectional breaker, 6.3 kV bus coupler.
-add_horizontal_ct(458.0, 215.0)
+def coil_polyline(points):
+    for a, b in zip(points, points[1:]):
+        add_seg(a[0], a[1], b[0], b[1])
+
+def add_vertical_ct(cx, cy):
+    # Three phase conductors, each with three secondary-winding loops.
+    # Overall height ~= 20 mm to fit the existing equipment spacing.
+    for px in (cx - 3.8, cx, cx + 3.8):
+        add_seg(px, cy - 10.0, px, cy + 10.0)
+        for dy in (-6.0, 0.0, 6.0):
+            yy = cy + dy
+            coil_polyline([
+                (px, yy - 2.1),
+                (px - 1.7, yy - 1.5),
+                (px - 2.6, yy),
+                (px - 1.7, yy + 1.5),
+                (px, yy + 2.1),
+            ])
+
+def add_horizontal_ct(cx, cy):
+    # Same UGO rotated by 90 degrees for the sectional-breaker circuit.
+    for py in (cy - 3.8, cy, cy + 3.8):
+        add_seg(cx - 10.0, py, cx + 10.0, py)
+        for dx in (-6.0, 0.0, 6.0):
+            xx = cx + dx
+            coil_polyline([
+                (xx - 2.1, py),
+                (xx - 1.5, py + 1.7),
+                (xx, py + 2.6),
+                (xx + 1.5, py + 1.7),
+                (xx + 2.1, py),
+            ])
+
+# Base CT placeholders come in groups of three circles with the same x and
+# y spacing 3 mm. Their centres are 1.7 mm left of the actual conductor.
+by_x = {}
+for x, y in ct_raw:
+    by_x.setdefault(round(x, 3), []).append(y)
+
+ct_centres = []
+for x, ys in sorted(by_x.items()):
+    ys = sorted(ys)
+    i = 0
+    while i + 2 < len(ys):
+        trio = ys[i:i+3]
+        if abs((trio[1] - trio[0]) - 3.0) < 0.1 and abs((trio[2] - trio[1]) - 3.0) < 0.1:
+            ct_centres.append((x + 1.7, sum(trio) / 3.0))
+            i += 3
+        else:
+            i += 1
+
+for cx, cy in ct_centres:
+    add_vertical_ct(cx, cy)
+
+# STO 56947007-29.240.30.047-2010, scheme 110-9, item 15 requires CTs
+# in every connection and in the sectional-breaker circuit.
+add_horizontal_ct(463.0, 448.0)  # QCB1, 110 kV
+add_horizontal_ct(463.0, 215.0)  # QCB2, 6.3 kV
+print("CT_UGO_REBUILT", "base_sets", len(ct_centres), "section_sets", 2, flush=True)
 
 text_failures = []
 for x, y, txt, h, align, angle in geom["texts"]:
