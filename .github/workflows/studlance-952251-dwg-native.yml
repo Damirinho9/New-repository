@@ -217,8 +217,10 @@ jobs:
             local WID="$1"
             local LABEL="$2"
             local SHOT="$3"
-            # Generic KOMPAS QFileDialog 850x538: file-type combo is at ~620,475.
-            xdotool mousemove --window "$WID" --sync 620 475
+            # Proven Xvfb 1920x1080 layout of KOMPAS file dialog:
+            # filename row y~676, file-type combo y~708, action button y~740.
+            # Use root coordinates because selecting a filter may recreate the child X11 window.
+            xdotool mousemove --sync 1148 708
             xdotool click 1
             sleep 1
             xdotool type --delay 25 "$LABEL"
@@ -231,8 +233,7 @@ jobs:
           set_file_name() {
             local WID="$1"
             local VALUE="$2"
-            # "Имя файла" editor in the same dialog.
-            xdotool mousemove --window "$WID" --sync 350 445
+            xdotool mousemove --sync 800 676
             xdotool click 1
             xdotool key ctrl+a
             printf '%s' "$VALUE" | xclip -selection clipboard
@@ -242,8 +243,7 @@ jobs:
 
           confirm_file_dialog() {
             local WID="$1"
-            # Open/Save button at the lower-right of the standard KOMPAS file dialog.
-            xdotool mousemove --window "$WID" --sync 670 507
+            xdotool mousemove --sync 1208 740
             xdotool click 1
             sleep 7
           }
