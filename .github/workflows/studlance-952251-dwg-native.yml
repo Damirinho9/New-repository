@@ -144,7 +144,8 @@ jobs:
           sleep 2
 
           kompas-v25 -automation >evidence/kompas-gui.out 2>evidence/kompas-gui.err &
-          echo $! > evidence/kompas.pid
+          KPID=$!
+          echo "$KPID" > evidence/kompas.pid
 
           MAIN=""
           for i in $(seq 1 90); do
