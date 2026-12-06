@@ -30,7 +30,7 @@ jobs:
             | sudo tee /etc/apt/sources.list.d/ascon.list
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+            ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25 ascon-kompas3d-v25-full
           dpkg -l 'ascon-kompas*'
           apt-cache search ascon | grep -Ei 'dwg|dxf|convert|translator|kompas' || true
           python3 -m pip install --break-system-packages ezdxf
@@ -137,15 +137,14 @@ jobs:
           export DISPLAY=:99
           export LIBGL_ALWAYS_SOFTWARE=1
           export QT_OPENGL=software
-          export PYTHONPATH=/opt/ascon/kompas3d-v25/Bin
 
           Xvfb :99 -screen 0 1920x1080x24 -ac +extension GLX +render -noreset >evidence/xvfb.log 2>&1 &
           sleep 2
           openbox >evidence/openbox.log 2>&1 &
           sleep 2
-          kompas-v25 -automation >evidence/kompas-gui.out 2>evidence/kompas-gui.err &
-          KPID=$!
-          echo "$KPID" > evidence/kompas.pid
+
+          kompas-v25 >evidence/kompas-gui.out 2>evidence/kompas-gui.err &
+          echo $! > evidence/kompas.pid
 
           MAIN=""
           for i in $(seq 1 90); do
@@ -157,58 +156,70 @@ jobs:
           echo "MAIN=$MAIN" | tee evidence/main-window.txt
 
           EULA=""
-          for i in $(seq 1 15); do
+          for i in $(seq 1 90); do
             sleep 1
             EULA=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
             [ -n "$EULA" ] && break
           done
-          if [ -n "$EULA" ]; then
-            eval "$(xdotool getwindowgeometry --shell "$EULA")"
-            ACCEPT_X=$((X + WIDTH * 65 / 100))
-            ACCEPT_Y=$((Y + HEIGHT - 42))
-            xdotool windowfocus --sync "$EULA"
-            xdotool mousemove --sync "$ACCEPT_X" "$ACCEPT_Y"
-            xdotool click 1
-            sleep 3
-          fi
+          test -n "$EULA"
+          eval "$(xdotool getwindowgeometry --shell "$EULA")"
+          ACCEPT_X=$((X + WIDTH * 65 / 100))
+          ACCEPT_Y=$((Y + HEIGHT - 42))
+          xdotool windowfocus --sync "$EULA"
+          xdotool mousemove --sync "$ACCEPT_X" "$ACCEPT_Y"
+          xdotool click 1
+          sleep 3
           EULA_AFTER=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
           echo "EULA_AFTER=$EULA_AFTER" | tee evidence/eula-after.txt
           test -z "$EULA_AFTER"
 
-          # Open through the fully initialized GUI. GetKompas() becomes useful only after a real document is active.
-          # Open DXF through the real GUI. The first use of KOMPAS-Graphic may show a second EULA.
+          xdotool windowactivate --sync "$MAIN"
+          xdotool windowfocus --sync "$MAIN"
+          xdotool key --window "$MAIN" F5 || true
+          sleep 3
+          import -display :99 -window root evidence/01_home.png || true
+
+          LIC=""
+          for attempt in $(seq 1 12); do
+            echo "DRAWING_TILE_ATTEMPT=$attempt" | tee -a evidence/drawing-attempts.txt
+            xdotool windowactivate --sync "$MAIN"
+            xdotool windowfocus --sync "$MAIN"
+            xdotool mousemove --window "$MAIN" --sync 920 203
+            xdotool click --repeat 2 --delay 220 1
+            for j in $(seq 1 4); do
+              sleep 1
+              LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+              [ -n "$LIC" ] && break
+            done
+            [ -n "$LIC" ] && break
+            xdotool key Escape || true
+            sleep 1
+          done
+          echo "GRAPHIC_LICENSE_DIALOG=$LIC" | tee evidence/graphic-license-dialog.txt
+          test -n "$LIC"
+          import -display :99 -window root evidence/02_graphic_initialized_warning.png || true
+
+          xdotool windowfocus --sync "$LIC"
+          xdotool key Escape || true
+          sleep 2
+          LIC_AFTER=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+          echo "GRAPHIC_LICENSE_DIALOG_AFTER=$LIC_AFTER" | tee evidence/graphic-license-after.txt
+          test -z "$LIC_AFTER"
+
+          xdotool windowfocus --sync "$MAIN"
+          import -display :99 -window root evidence/03_graphic_ready.png || true
+
           SRC="$(pwd)/input/952251_graphics_final.dxf"
-          xdotool windowactivate --sync "$MAIN"
-          xdotool windowfocus --sync "$MAIN"
+          OUT="$(pwd)/output/952251_graphics.dwg"
+          RT="$(pwd)/evidence/952251_roundtrip.dxf"
 
-          # KOMPAS-Graphic shows its component EULA inside the main KOMPAS window.
-          # It is not exposed as a separate X11 window. The 1920x1080 GUI layout is fixed,
-          # and diagnostics from previous runs confirm the Accept button at ~1035,842.
-          xdotool windowactivate --sync "$MAIN"
           xdotool windowfocus --sync "$MAIN"
           xdotool key ctrl+o
-          sleep 5
-          import -display :99 -window root evidence/00_component_eula.png || true
-          xdotool getmouselocation --shell | tee evidence/pointer-before-component-accept.txt
-          xdotool mousedown 1
-          sleep 1
-          xdotool mouseup 1
           sleep 4
-          import -display :99 -window root evidence/00b_after_component_eula_click.png || true
-
-          # Now request Open again - this time the KOMPAS-Graphic module is initialized.
-          xdotool windowactivate --sync "$MAIN"
-          xdotool windowfocus --sync "$MAIN"
-          xdotool key ctrl+o
-          sleep 5
-          import -display :99 -window root evidence/01_open_dialog.png || true
-          xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee evidence/windows-open-dialog.txt || true
-          xwininfo -root -tree | tee evidence/xwininfo-open-dialog.txt || true
-          xprop -root _NET_ACTIVE_WINDOW | tee evidence/active-window-open-dialog.txt || true
-
-          OPEN_FOCUS=$(xdotool getwindowfocus || true)
-          echo "OPEN_FOCUS=$OPEN_FOCUS" | tee evidence/open-focus.txt
-          xdotool getwindowname "$OPEN_FOCUS" 2>/dev/null | tee -a evidence/open-focus.txt || true
+          import -display :99 -window root evidence/04_open_dxf_dialog.png || true
+          OPEN_WID=$(xdotool getwindowfocus || true)
+          echo "OPEN_WID=$OPEN_WID" | tee evidence/open-dialog.txt
+          xdotool getwindowname "$OPEN_WID" 2>/dev/null | tee -a evidence/open-dialog.txt || true
 
           xdotool key ctrl+l || true
           sleep 1
@@ -217,13 +228,13 @@ jobs:
           sleep 1
           xdotool key Return
           sleep 6
+          import -display :99 -window root evidence/05_after_dxf_path.png || true
 
-          for attempt in 1 2 3; do
-            FOCUS=$(xdotool getwindowfocus || true)
-            TITLE=$(xdotool getwindowname "$FOCUS" 2>/dev/null || true)
-            echo "IMPORT_STAGE_${attempt}_FOCUS=$FOCUS TITLE=$TITLE" | tee -a evidence/import-dialogs.txt
-            import -display :99 -window root "evidence/02_import_stage_${attempt}.png" || true
-            if echo "$TITLE" | grep -Eiq 'DXF|DWG|импорт|параметр|открыт|конверт'; then
+          for n in 1 2 3; do
+            F=$(xdotool getwindowfocus || true)
+            T=$(xdotool getwindowname "$F" 2>/dev/null || true)
+            echo "IMPORT_DIALOG_${n}=$F TITLE=$T" | tee -a evidence/import-dialogs.txt
+            if [ "$F" != "$MAIN" ]; then
               xdotool key Return || true
               sleep 5
             else
@@ -231,81 +242,110 @@ jobs:
             fi
           done
 
-          LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
-          echo "LICENSE_DIALOG=$LIC" | tee evidence/license-dialog.txt
-          if [ -n "$LIC" ]; then
-            xdotool windowfocus --sync "$LIC"
+          LIC_IMPORT=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+          echo "IMPORT_LICENSE_DIALOG=$LIC_IMPORT" | tee evidence/import-license-dialog.txt
+          if [ -n "$LIC_IMPORT" ]; then
+            xdotool windowfocus --sync "$LIC_IMPORT"
             xdotool key Escape || true
-            sleep 3
+            sleep 2
           fi
 
-          xdotool windowactivate --sync "$MAIN" || true
-          import -display :99 -window root evidence/03_after_dxf_import.png || true
-          xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee evidence/windows-after-import.txt || true
-          xwininfo -root -tree | tee evidence/xwininfo-after-import.txt || true
+          xdotool windowfocus --sync "$MAIN"
+          import -display :99 -window root evidence/06_dxf_opened.png || true
 
-          # Attach to the imported real document and save DWG.
-          timeout 40 python3 - <<'PY' | tee evidence/visible-api-after-gui-open.log
-          from pathlib import Path
-          import ksapi, hashlib
-          out=Path("output/952251_graphics.dwg").resolve()
-          app=ksapi.GetKompas()
-          print("APP=",app)
-          if app is None:
-              raise SystemExit("GetKompas after GUI open returned None")
-          print("APP_NAME=",app.GetApplicationName(True))
-          print("BUILD=",app.GetBuildNumber())
-          active=app.GetActiveDocument()
-          print("ACTIVE=",active)
-          if active is None:
-              raise SystemExit("no active document after GUI DXF open")
-          print("ACTIVE_TYPE=",active.GetDocumentType())
-          ok=active.SaveAs(str(out))
-          print("SAVE_AS_DWG=",ok)
-          print("DWG_EXISTS_AFTER_SAVE=",out.exists())
-          print("DWG_SIZE_AFTER_SAVE=",out.stat().st_size if out.exists() else -1)
-          if not out.exists() or out.stat().st_size<64:
-              raise SystemExit("DWG not created after GUI import")
-          print("DWG_HEAD=",out.read_bytes()[:16])
-          print("DWG_SHA256=",hashlib.sha256(out.read_bytes()).hexdigest())
-          PY
+          xdotool key ctrl+shift+s
+          sleep 4
+          import -display :99 -window root evidence/07_save_as_dialog.png || true
+          SAVE_WID=$(xdotool getwindowfocus || true)
+          echo "SAVE_WID=$SAVE_WID" | tee evidence/save-dialog.txt
+          xdotool getwindowname "$SAVE_WID" 2>/dev/null | tee -a evidence/save-dialog.txt || true
 
-          test -s output/952251_graphics.dwg
-          head -c 6 output/952251_graphics.dwg | grep -q '^AC10'
+          xdotool key ctrl+l || true
+          sleep 1
+          printf '%s' "$OUT" | xclip -selection clipboard
+          xdotool key ctrl+v
+          sleep 1
+          xdotool key Return
+          sleep 7
 
-          # Close current source/converted document, then reopen exactly the DWG.
-          timeout 40 python3 - <<'PY' | tee evidence/reopen-dwg.log
-          from pathlib import Path
-          import ksapi, hashlib
-          from constants import constants as c
-          out=Path("output/952251_graphics.dwg").resolve()
-          rt=Path("evidence/952251_roundtrip.dxf").resolve()
-          app=ksapi.GetKompas()
-          if app is None:
-              raise SystemExit("GetKompas None at DWG reopen")
-          docs=app.GetDocuments()
-          active=app.GetActiveDocument()
-          if active is not None:
-              try: active.Close(c.kdDoNotSaveChanges)
-              except Exception as exc: print("CLOSE_WARN=",type(exc).__name__,str(exc))
-          reopened=docs.Open(str(out),True,False)
-          print("REOPEN_DWG=",reopened)
-          if reopened is None:
-              raise SystemExit("KOMPAS could not reopen generated DWG")
-          print("REOPEN_DWG_TYPE=",reopened.GetDocumentType())
-          print("DWG_HEAD=",out.read_bytes()[:16])
-          print("DWG_SHA256=",hashlib.sha256(out.read_bytes()).hexdigest())
-          try:
-              ok_rt=reopened.SaveAs(str(rt))
-              print("ROUNDTRIP_DXF_SAVE=",ok_rt)
-              print("ROUNDTRIP_DXF_EXISTS=",rt.exists())
-              print("ROUNDTRIP_DXF_SIZE=",rt.stat().st_size if rt.exists() else -1)
-          except Exception as exc:
-              print("ROUNDTRIP_DXF_WARN=",type(exc).__name__,str(exc))
-          print("RESULT=PASS_NATIVE_KOMPAS_DWG_SAVE_REOPEN")
-          PY
+          for n in 1 2 3 4; do
+            [ -s "$OUT" ] && break
+            F=$(xdotool getwindowfocus || true)
+            T=$(xdotool getwindowname "$F" 2>/dev/null || true)
+            echo "SAVE_STAGE_${n}=$F TITLE=$T" | tee -a evidence/save-stages.txt
+            import -display :99 -window root "evidence/08_save_stage_${n}.png" || true
+            xdotool key Return || true
+            sleep 5
+          done
 
-          import -display :99 -window root evidence/04_reopened_dwg.png || true
+          import -display :99 -window root evidence/09_after_dwg_save.png || true
+          test -s "$OUT"
+          head -c 6 "$OUT" | tee evidence/dwg-signature-pre-reopen.txt
+          grep -q '^AC10' evidence/dwg-signature-pre-reopen.txt
+          sha256sum "$OUT" | tee evidence/dwg-sha256-pre-reopen.txt
+
+          xdotool windowfocus --sync "$MAIN"
+          xdotool key ctrl+w
+          sleep 3
+          CLOSE_F=$(xdotool getwindowfocus || true)
+          if [ "$CLOSE_F" != "$MAIN" ]; then
+            xdotool key Escape || true
+            sleep 2
+          fi
+
+          xdotool windowfocus --sync "$MAIN"
+          xdotool key ctrl+o
+          sleep 4
+          xdotool key ctrl+l || true
+          sleep 1
+          printf '%s' "$OUT" | xclip -selection clipboard
+          xdotool key ctrl+v
+          sleep 1
+          xdotool key Return
+          sleep 7
+
+          for n in 1 2 3; do
+            F=$(xdotool getwindowfocus || true)
+            T=$(xdotool getwindowname "$F" 2>/dev/null || true)
+            echo "REOPEN_STAGE_${n}=$F TITLE=$T" | tee -a evidence/reopen-stages.txt
+            if [ "$F" != "$MAIN" ]; then
+              xdotool key Return || true
+              sleep 5
+            else
+              break
+            fi
+          done
+
+          LIC_REOPEN=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+          echo "REOPEN_LICENSE_DIALOG=$LIC_REOPEN" | tee evidence/reopen-license-dialog.txt
+          if [ -n "$LIC_REOPEN" ]; then
+            xdotool windowfocus --sync "$LIC_REOPEN"
+            xdotool key Escape || true
+            sleep 2
+          fi
+          xdotool windowfocus --sync "$MAIN"
+          import -display :99 -window root evidence/10_reopened_dwg.png || true
+
+          xdotool key ctrl+shift+s
+          sleep 4
+          xdotool key ctrl+l || true
+          sleep 1
+          printf '%s' "$RT" | xclip -selection clipboard
+          xdotool key ctrl+v
+          sleep 1
+          xdotool key Return
+          sleep 7
+          for n in 1 2 3 4; do
+            [ -s "$RT" ] && break
+            F=$(xdotool getwindowfocus || true)
+            echo "ROUNDTRIP_STAGE_${n}=$F" | tee -a evidence/roundtrip-stages.txt
+            xdotool key Return || true
+            sleep 5
+          done
+
+          test -s "$RT"
+          import -display :99 -window root evidence/11_roundtrip_complete.png || true
+          echo "RESULT=PASS_NATIVE_KOMPAS_DWG_SAVE_REOPEN" | tee evidence/kompas-convert.log
 
       - name: Binary and structural verification
         shell: bash
