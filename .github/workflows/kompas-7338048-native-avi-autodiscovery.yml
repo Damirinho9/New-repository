@@ -45,7 +45,7 @@ jobs:
           BIN=/opt/ascon/kompas3d-v25/Bin
           INC=/opt/ascon/kompas3d-v25/SDK/KsAPI/Include
           APPDIR=/opt/ascon/kompas3d-v25/Libs/7338048NativeAvi
-          clang++-18 -std=c++20 -stdlib=libc++ -D__cdecl= -O2 -fPIC -shared -fvisibility=hidden -I"$INC" kompas7338048/native_app/native_avi_app.cpp -o /tmp/lib7338048NativeAvi.rtw
+          clang++-18 -std=c++20 -stdlib=libc++ -D__cdecl= -O2 -fPIC -shared -fms-extensions -fvisibility-ms-compat -Wl,--no-undefined -Wl,--exclude-libs,ALL -I"$INC" kompas7338048/native_app/native_avi_app.cpp -latomic -ldl -o /tmp/lib7338048NativeAvi.rtw
           nm -D --defined-only /tmp/lib7338048NativeAvi.rtw | tee /tmp/native-symbols.txt
           grep -q LoadKompasLibrary /tmp/native-symbols.txt
           grep -q UnloadKompasLibrary /tmp/native-symbols.txt
