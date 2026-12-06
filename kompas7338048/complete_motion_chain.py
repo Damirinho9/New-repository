@@ -145,6 +145,58 @@ after={k:snap(v,k) for k,v in {
     "carrier8":carrier8,"guide7":guide7,"rack6":rack6}.items()}
 print("MOTION_SNAPSHOTS",json.dumps({"before":before,"after":after},ensure_ascii=False,default=str),flush=True)
 
+def rot3(rec):
+    m=rec["GetMatrix3D"]
+    return [[float(m[r*4+c]) for c in range(3)] for r in range(3)]
+
+def transpose(a):
+    return [[a[j][i] for j in range(3)] for i in range(3)]
+
+def mm(a,b):
+    return [[sum(a[i][k]*b[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+
+def rotation_delta_deg(b,a):
+    rr=mm(rot3(a),transpose(rot3(b)))
+    v=max(-1.0,min(1.0,(rr[0][0]+rr[1][1]+rr[2][2]-1.0)/2.0))
+    return math.degrees(math.acos(v))
+
+def translation(rec):
+    m=rec["GetMatrix3D"]
+    return [float(m[12]),float(m[13]),float(m[14])]
+
+def row_mul(v,R):
+    return [sum(v[k]*R[k][j] for k in range(3)) for j in range(3)]
+
+def rack_in_guide(state):
+    tr=translation(state["rack6"]); tg=translation(state["guide7"])
+    diff=[tr[i]-tg[i] for i in range(3)]
+    return row_mul(diff,transpose(rot3(state["guide7"])))
+
+measured={k:rotation_delta_deg(before[k],after[k]) for k in before}
+rack_rel_before=rack_in_guide(before)
+rack_rel_after=rack_in_guide(after)
+rack_slide=abs(rack_rel_after[0]-rack_rel_before[0])
+expected={
+    "gear2":10.0,
+    "wheel4":10.0*25.0/18.0,
+    "pinion10":10.0*25.0/18.0,
+    "wheel3":10.0/(18.0/25.0*59.0/27.0),
+    "carrier8":10.0/(18.0/25.0*59.0/27.0),
+    "guide7":10.0/(18.0/25.0*59.0/27.0),
+    "rack6":10.0/(18.0/25.0*59.0/27.0),
+}
+expected_rack_slide=50.0*math.radians(10.0)
+print("MOTION_MEASURED_DEG",json.dumps(measured,ensure_ascii=False),flush=True)
+print("MOTION_EXPECTED_DEG",json.dumps(expected,ensure_ascii=False),flush=True)
+print("RACK_REL_BEFORE",rack_rel_before,"RACK_REL_AFTER",rack_rel_after,
+      "RACK_SLIDE_MM",rack_slide,"EXPECTED",expected_rack_slide,flush=True)
+
+for k,v in expected.items():
+    req(abs(measured[k]-v) <= 0.15, f"motion ratio mismatch {k}: {measured[k]} vs {v}")
+req(abs(rack_slide-expected_rack_slide) <= 0.15,
+    f"rack slide mismatch {rack_slide} vs {expected_rack_slide}")
+print("RESULT=7338048_NATIVE_MOTION_NUMERIC_PASS",flush=True)
+
 # Do not save the displaced test position. The A3D remains in its initial state with persistent mates.
 rd.Close(c.kdDoNotSaveChanges)
 print("RESULT=7338048_FULL_NATIVE_MOTION_CHAIN_PROBE_PASS",flush=True)
