@@ -25,7 +25,7 @@ jobs:
           sudo apt-get -o Acquire::Retries=8 update
           cd deb && apt-get download ascon-kompas-sdk-v25 && dpkg-deb -x ascon-kompas-sdk-v25_*.deb ../root && cd ..
           INC="$PWD/root/opt/ascon/kompas3d-v25/SDK/KsAPI/Include"
-          g++ -std=c++20 -O2 -fPIC -shared -fvisibility=hidden -I"$INC"             kompas7338048/native_app/native_app_smoke.cpp             -o kompas7338048/native_app/lib7338048AnimationNative.so
+          g++ -std=c++20 -D__cdecl= -O2 -fPIC -shared -fvisibility=hidden -I"$INC"             kompas7338048/native_app/native_app_smoke.cpp             -o kompas7338048/native_app/lib7338048AnimationNative.so
           file kompas7338048/native_app/lib7338048AnimationNative.so | tee logs/file.txt
           nm -D --defined-only kompas7338048/native_app/lib7338048AnimationNative.so | tee logs/symbols.txt
           grep -q 'LoadKompasLibrary' logs/symbols.txt
