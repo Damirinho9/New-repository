@@ -1,0 +1,47 @@
+name: KOMPAS 7338048 kit config schema fast
+
+on:
+  push:
+    branches: [kompas-7338048-animation-native]
+    paths:
+      - 'kompas7338048/kit-config-fast-trigger.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read kit.config directly from official ASCON DEBs
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p logs debs root
+          echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
+          echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get -o Acquire::Retries=8 update
+          cd debs
+          apt-get download ascon-kompas3d-v25 ascon-kompas-common ascon-kompas-plugins-v25 || true
+          cd ..
+          for d in debs/*.deb; do
+            dpkg-deb -x "$d" root
+          done
+          find root -type f -name '*.kit.config' -print | tee logs/files.txt
+          : > logs/content.txt
+          while IFS= read -r f; do
+            echo "===== $f =====" | tee -a logs/content.txt
+            cat "$f" | tee -a logs/content.txt
+            echo | tee -a logs/content.txt
+          done < logs/files.txt
+          grep -Ein 'rtw|app|path|component|library|utility' logs/content.txt | tee logs/relevant.txt || true
+          echo RESULT=7338048_KIT_CONFIG_FAST_PASS | tee logs/result.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7338048-kit-config-fast
+          path: logs/
+          if-no-files-found: warn
