@@ -1,4 +1,4 @@
-name: KOMPAS 7338048 RR configuration matrix
+name: KOMPAS 7338048 cylindrical face mate probe
 
 on:
   push:
@@ -126,13 +126,13 @@ jobs:
           done
           scrot logs/kompas-quick-probe.png || true
 
-          timeout 180 python3 -u kompas7338048/probe_rr_configs.py | tee logs/probe-rr-configs.txt
-          grep -q 'RESULT=7338048_RR_CONFIG_PROBE_PASS' logs/probe-rr-configs.txt
+          timeout 180 python3 -u kompas7338048/probe_face_mates.py | tee logs/probe-face-mates.txt
+          grep -q 'RESULT=7338048_FACE_MATE_RR_PASS' logs/probe-face-mates.txt
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: 7338048-rr-config-matrix
+          name: 7338048-face-mate-probe
           path: |
             animation7338048_probe/
             animation7338048/
