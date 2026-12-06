@@ -25,23 +25,66 @@ pls=lm.GetProceduresLibraries()
 print("PROCLIBS",type(pls),[x for x in dir(pls) if not x.startswith("_")],flush=True)
 lib=None
 errors=[]
+before=pls.GetCount()
+print("COUNT_BEFORE",before,flush=True)
 for args in [
-    (str(LIB),"7338048 Native AVI"),
     (str(LIB),""),
+    (str(LIB),"7338048 Native AVI"),
 ]:
     try:
-        lib=pls.Add(*args)
-        print("ADD",args,lib,type(lib),flush=True)
-        if lib is not None: break
+        ret=pls.Add(*args)
+        after=pls.GetCount()
+        print("ADD",args,"ret",ret,type(ret),"count",before,"->",after,flush=True)
+        if ret is not None:
+            lib=ret
+        # The v25 Python wrapper may expose the void/nullable return as None
+        # even though the collection is updated. Recover the registered item.
+        if lib is None:
+            for key in [str(LIB), LIB.name, "7338048 Native AVI"]:
+                try:
+                    cand=pls.GetItemByName(key)
+                    print("GET_BY_NAME",key,cand,type(cand),flush=True)
+                    if cand is not None:
+                        lib=cand
+                        break
+                except Exception as e:
+                    print("GET_BY_NAME_ERR",key,repr(e),flush=True)
+        if lib is None and after>before:
+            for idx in [after-1, after]:
+                try:
+                    cand=pls.GetItem(idx)
+                    print("GET_ITEM",idx,cand,type(cand),flush=True)
+                    if cand is not None:
+                        lib=cand
+                        break
+                except Exception as e:
+                    print("GET_ITEM_ERR",idx,repr(e),flush=True)
+        if lib is not None:
+            break
+        before=after
     except Exception as e:
         errors.append((args,repr(e)))
         print("ADD_ERR",args,repr(e),flush=True)
+
 if lib is None:
-    raise RuntimeError(f"cannot add native AVI library: {errors}")
+    # Dump all visible registered procedure libraries before failing.
+    try:
+        count=pls.GetCount()
+        for i in range(count):
+            try:
+                q=pls.GetItem(i)
+                print("COLLECTION_ITEM",i,q,type(q),
+                      getattr(q,"GetLibraryName",lambda:None)(),
+                      getattr(q,"GetFullPath",lambda:None)(),flush=True)
+            except Exception as e:
+                print("COLLECTION_ITEM_ERR",i,repr(e),flush=True)
+    except Exception as e:
+        print("COLLECTION_DUMP_ERR",repr(e),flush=True)
+    raise RuntimeError(f"cannot recover added native AVI library: {errors}")
 print("LIB_METHODS",[x for x in dir(lib) if not x.startswith("_")],flush=True)
 
 executed=False
-for args in [(1,False,None),(0,False,None),(1,None,False),(0,None,False)]:
+for args in [(1,None,False),(0,None,False),(1,False,None),(0,False,None)]:
     try:
         r=lib.Execute(*args)
         print("EXECUTE",args,r,flush=True)
