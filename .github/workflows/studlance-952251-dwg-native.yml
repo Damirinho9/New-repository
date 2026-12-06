@@ -181,40 +181,23 @@ jobs:
           xdotool windowactivate --sync "$MAIN"
           xdotool windowfocus --sync "$MAIN"
 
-          # Opening KOMPAS-Graphic can lazily show one or more component EULAs.
-          # Loop until Ctrl+O no longer produces an EULA.
-          for cycle in 1 2 3; do
-            xdotool windowactivate --sync "$MAIN"
-            xdotool windowfocus --sync "$MAIN"
-            xdotool key ctrl+o
-            COMPONENT_EULA=""
-            for wait_i in $(seq 1 10); do
-              sleep 1
-              COMPONENT_EULA=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
-              [ -n "$COMPONENT_EULA" ] && break
-            done
-            echo "CYCLE_${cycle}_EULA=$COMPONENT_EULA" | tee -a evidence/component-eulas.txt
+          # KOMPAS-Graphic shows its component EULA inside the main KOMPAS window.
+          # It is not exposed as a separate X11 window. The 1920x1080 GUI layout is fixed,
+          # and diagnostics from previous runs confirm the Accept button at ~1035,842.
+          xdotool windowactivate --sync "$MAIN"
+          xdotool windowfocus --sync "$MAIN"
+          xdotool key ctrl+o
+          sleep 5
+          import -display :99 -window root evidence/00_component_eula.png || true
+          xdotool mousemove --sync 1035 842
+          xdotool click 1
+          sleep 4
 
-            if [ -z "$COMPONENT_EULA" ]; then
-              echo "CYCLE_${cycle}=NO_EULA_ASSUME_OPEN_DIALOG" | tee -a evidence/component-eulas.txt
-              break
-            fi
-
-            eval "$(xdotool getwindowgeometry --shell "$COMPONENT_EULA")"
-            CX=$((X + WIDTH * 65 / 100))
-            CY=$((Y + HEIGHT - 42))
-            xdotool windowfocus --sync "$COMPONENT_EULA"
-            xdotool mousemove --sync "$CX" "$CY"
-            xdotool click 1
-            sleep 4
-
-            LEFT=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
-            echo "CYCLE_${cycle}_EULA_AFTER=$LEFT" | tee -a evidence/component-eulas.txt
-            test -z "$LEFT"
-          done
-
-          # Give the real Open dialog time to settle after the last Ctrl+O.
-          sleep 2
+          # Now request Open again - this time the KOMPAS-Graphic module is initialized.
+          xdotool windowactivate --sync "$MAIN"
+          xdotool windowfocus --sync "$MAIN"
+          xdotool key ctrl+o
+          sleep 5
           import -display :99 -window root evidence/01_open_dialog.png || true
           xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee evidence/windows-open-dialog.txt || true
           xwininfo -root -tree | tee evidence/xwininfo-open-dialog.txt || true
