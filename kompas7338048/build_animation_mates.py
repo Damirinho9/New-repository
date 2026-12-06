@@ -92,7 +92,32 @@ def add_rr(name,p1,p2,z1,z2,dir1=True,dir2=False):
 
 m1=add_rr("TMM_Первая_ступень_25_18",gear2,wheel4,25,18,True,False)
 m2=add_rr("TMM_Вторая_ступень_27_59",pinion10,wheel3,27,59,True,False)
-req(mates.GetCount()>=2,f"mate count after create {mates.GetCount()}")
+
+def add_rl(name,rot_part,lin_part,radius_mm,dir1=True,dir2=False):
+    raw=req(mates.Add(c3d.mc_Transmission),f"add {name}")
+    tr=req(ksapi.IMate3DTransmission(raw),f"cast {name}")
+    tr.SetName(name)
+    tr.SetBaseObject1(rot_part)
+    tr.SetBaseObject2(lin_part)
+    tr.SetMotionType1(c3d.ksMMotionRotation)
+    tr.SetMotionType2(c3d.ksMMotionLinear)
+    tr.SetRotationAxis1(req(rot_part.GetDefaultObject(c3d.o3d_axisOZ),f"{name} axis1"))
+    tr.SetTrajectory2(req(lin_part.GetDefaultObject(c3d.o3d_axisOX),f"{name} trajectory2"))
+    # KOMPAS v25 help: rotation-linear ratio 1:R means one revolution
+    # produces 2*pi*R mm of linear travel.
+    req(tr.SetScale(1.0,float(radius_mm)),f"{name} scale")
+    tr.SetDirection1(bool(dir1))
+    tr.SetDirection2(bool(dir2))
+    req(tr.Update(),f"{name} update")
+    print("MATE_CREATED",name,
+          "type",tr.GetConstraintType(),
+          "motion",tr.GetMotionType1(),tr.GetMotionType2(),
+          "scale",tr.GetScale1(),tr.GetScale2(),
+          "dir",tr.GetDirection1(),tr.GetDirection2(),flush=True)
+    return tr
+
+m3=add_rl("TMM_Рейка_R50",gear2,rack6,50.0,True,False)
+req(mates.GetCount()>=3,f"mate count after create {mates.GetCount()}")
 req(top.RebuildModel(True),"assembly rebuild with RR mates")
 req(doc.SaveAs(str(work_assy)),"save animation assembly")
 native_gate(work_assy)
@@ -109,7 +134,7 @@ req(rparts.GetCount()==10,f"reopen parts {rparts.GetCount()}")
 rmates=req(rd3.GetMateConstraints(),"reopen mates")
 count=rmates.GetCount()
 print("MATES_REOPEN_COUNT",count,flush=True)
-req(count>=2,"RR mates not persisted")
+req(count>=3,"transmission mates not persisted")
 names=[]
 details=[]
 for i in range(count):
@@ -125,6 +150,7 @@ for i in range(count):
             "scale1":t.GetScale1(),"scale2":t.GetScale2(),
             "direction1":t.GetDirection1(),"direction2":t.GetDirection2(),
             "axis1":bool(t.GetRotationAxis1()),"axis2":bool(t.GetRotationAxis2()),
+            "trajectory1":bool(t.GetTrajectory1()),"trajectory2":bool(t.GetTrajectory2()),
         })
     details.append(rec)
 print("MATE_NAMES",names,flush=True)
@@ -137,6 +163,9 @@ def has_rr(a,b):
     return False
 req(has_rr(25.0,18.0),"first RR mate missing after reopen")
 req(has_rr(27.0,59.0),"second RR mate missing after reopen")
+rl = [d for d in details if d.get("type") == c3d.mc_Transmission and d.get("motion1") == c3d.ksMMotionRotation and d.get("motion2") == c3d.ksMMotionLinear]
+req(any(abs(float(d.get("scale1",0))-1.0)<1e-9 and abs(float(d.get("scale2",0))-50.0)<1e-9 and d.get("axis1") and d.get("trajectory2") for d in rl),
+    "rotation-linear rack mate missing after reopen")
 rd.Close(c.kdDoNotSaveChanges)
 
 manifest={
@@ -150,4 +179,4 @@ manifest={
     "result":"PASS"
 }
 (OUT/"7338048_animation_mates_manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
-print("RESULT=7338048_NATIVE_RR_MATES_PASS",flush=True)
+print("RESULT=7338048_NATIVE_TRANSMISSION_MATES_PASS",flush=True)
