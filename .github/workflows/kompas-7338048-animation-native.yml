@@ -179,6 +179,9 @@ jobs:
           python3 -u kompas7338048/build_animation_native.py | tee logs/build-animation-native.txt
           grep -q 'RESULT=7338048_ANIMATION_NATIVE_BUILD_PASS' logs/build-animation-native.txt
 
+          python3 -u kompas7338048/validate_motion_states_native.py | tee logs/validate-motion-states-native.txt
+          grep -q 'RESULT=7338048_NATIVE_6_STATE_NUMERIC_PASS' logs/validate-motion-states-native.txt
+
           python3 -u kompas7338048/verify_animation_native.py | tee logs/verify-animation-native.txt
           grep -q 'RESULT=7338048_ANIMATION_NATIVE_VERIFY_PASS' logs/verify-animation-native.txt
 
