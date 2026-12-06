@@ -1,0 +1,272 @@
+name: StudLance 952251 ODA DXF to DWG verified
+
+on:
+  push:
+    branches: [studlance-952251-dwg-native]
+    paths:
+      - ".github/workflows/studlance-952251-oda-dwg.yml"
+  workflow_dispatch:
+
+jobs:
+  convert-oda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install verification tools
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y curl ca-certificates file xvfb python3-pip
+          python3 -m pip install --break-system-packages ezdxf
+          mkdir -p input oda_in oda_out verify_in verify_out output evidence
+
+      - name: Reconstruct exact drawing geometry
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY' | tee evidence/source-geometry.txt
+          from pathlib import Path
+          from collections import Counter
+          import ezdxf, math, json, hashlib
+
+          out=Path("input/952251_graphics_final.dxf")
+          doc=ezdxf.new("R2010")
+          msp=doc.modelspace()
+          for name in ["WALL","LIGHT","TEXT","SCHEME"]:
+              if name not in doc.layers:
+                  doc.layers.add(name)
+
+          msp.add_lwpolyline([(0,0),(56,0),(56,40),(0,40),(0,0)],dxfattribs={"layer":"WALL"})
+          rooms=[
+              ("Комната отдыха",0,0,7,8),
+              ("Бытовка",35,0,7,8),
+              ("Инструментальная",42,0,7,8),
+              ("Контора",49,0,7,8),
+              ("Вентиляторная",49,10,7,4),
+              ("ТП",49,14,7,8),
+              ("Склад",49,22,7,18),
+          ]
+          for name,x,y,w,h in rooms:
+              msp.add_lwpolyline([(x,y),(x+w,y),(x+w,y+h),(x,y+h),(x,y)],dxfattribs={"layer":"WALL"})
+              msp.add_text(name,height=.55,dxfattribs={"layer":"TEXT"}).set_placement((x+.3,y+h/2))
+
+          for rr in range(4):
+              yy=8+(rr+.5)*(30/4)
+              for cc in range(13):
+                  xx=1+(cc+.5)*(47/13)
+                  msp.add_circle((xx,yy),.16,dxfattribs={"layer":"LIGHT"})
+
+          counts={"Склад":6,"ТП":4,"Вентиляторная":2,"Бытовка":4,"Инструментальная":6,"Контора":8,"Комната отдыха":4}
+          for name,x,y,w,h in rooms:
+              n=counts[name]
+              cols=2 if n<=4 or n==8 else 3
+              rows=math.ceil(n/cols)
+              k=0
+              for r in range(rows):
+                  for col in range(cols):
+                      if k>=n: break
+                      X=x+(col+1)*w/(cols+1)
+                      Y=y+(r+1)*h/(rows+1)
+                      msp.add_line((X-.18,Y-.18),(X+.18,Y+.18),dxfattribs={"layer":"LIGHT"})
+                      msp.add_line((X-.18,Y+.18),(X+.18,Y-.18),dxfattribs={"layer":"LIGHT"})
+                      k+=1
+
+          msp.add_text("Вариант 5. 56x40 м. Всего 86 светильников.",height=.7,dxfattribs={"layer":"TEXT"}).set_placement((0,42))
+          doc.saveas(out)
+
+          def fingerprint(path):
+              d=ezdxf.readfile(path)
+              items=[]
+              for e in d.modelspace():
+                  t=e.dxftype()
+                  x={"type":t,"layer":e.dxf.layer}
+                  if t=="LINE":
+                      x["start"]=[round(float(v),9) for v in e.dxf.start]
+                      x["end"]=[round(float(v),9) for v in e.dxf.end]
+                  elif t=="CIRCLE":
+                      x["center"]=[round(float(v),9) for v in e.dxf.center]
+                      x["radius"]=round(float(e.dxf.radius),9)
+                  elif t=="LWPOLYLINE":
+                      x["points"]=[[round(float(a),9),round(float(b),9),round(float(sw),9),round(float(ew),9),round(float(bl),9)] for a,b,sw,ew,bl in e.get_points("xyseb")]
+                      x["closed"]=bool(e.closed)
+                  elif t=="TEXT":
+                      x["text"]=e.dxf.text
+                      x["insert"]=[round(float(v),9) for v in e.dxf.insert]
+                      x["height"]=round(float(e.dxf.height),9)
+                  items.append(x)
+              blob=json.dumps(items,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()
+              return items, hashlib.sha256(blob).hexdigest()
+
+          items,fp=fingerprint(out)
+          c=Counter(x["type"] for x in items)
+          print("ENTITY_COUNT=",len(items))
+          print("ENTITY_COUNTS=",dict(c))
+          print("GEOMETRY_FINGERPRINT=",fp)
+          if len(items)!=136: raise SystemExit("wrong entity count")
+          if c != Counter({"LINE":68,"CIRCLE":52,"LWPOLYLINE":8,"TEXT":8}):
+              raise SystemExit("wrong source entity types")
+          if fp!="58eb012b9712301b04deeb13c043705e2dea79c5929e41c7f8f62e67e7388aa3":
+              raise SystemExit("source geometry fingerprint mismatch")
+          print("RESULT=PASS_EXACT_SOURCE_GEOMETRY")
+          PY
+          cp input/952251_graphics_final.dxf oda_in/952251_graphics_final.dxf
+          sha256sum input/952251_graphics_final.dxf | tee evidence/source-sha256.txt
+
+      - name: Download and unpack official ODA File Converter
+        shell: bash
+        run: |
+          set -euxo pipefail
+          URL='https://www.opendesign.com/guestfiles/get?filename=ODAFileConverter_QT6_lnxX64_11dll.AppImage'
+          curl -fL --retry 3 --retry-delay 2 -A 'Mozilla/5.0' "$URL" -o /tmp/ODAFileConverter.AppImage
+          test -s /tmp/ODAFileConverter.AppImage
+          file /tmp/ODAFileConverter.AppImage | tee evidence/oda-download-file.txt
+          chmod +x /tmp/ODAFileConverter.AppImage
+          cd /tmp
+          ./ODAFileConverter.AppImage --appimage-extract > /tmp/appimage-extract.log 2>&1
+          test -d /tmp/squashfs-root
+          find /tmp/squashfs-root -maxdepth 5 -type f \( -iname '*ODAFileConverter*' -o -name 'AppRun' \) -print | tee "$GITHUB_WORKSPACE/evidence/oda-binaries.txt"
+          test -x /tmp/squashfs-root/AppRun
+          /tmp/squashfs-root/AppRun --help > "$GITHUB_WORKSPACE/evidence/oda-help.txt" 2>&1 || true
+
+      - name: Convert DXF to genuine ACAD2018 DWG with ODA
+        shell: bash
+        run: |
+          set -euxo pipefail
+          ODA=/tmp/squashfs-root/AppRun
+          xvfb-run -a "$ODA" "$PWD/oda_in" "$PWD/oda_out" ACAD2018 DWG 0 1 "*.dxf"             > evidence/oda-dxf-to-dwg.log 2>&1
+          cat evidence/oda-dxf-to-dwg.log
+          find oda_out -maxdepth 3 -type f -printf '%p %s bytes\n' | tee evidence/oda-output-files.txt
+
+          DWG=$(find oda_out -type f -iname '*.dwg' | head -1)
+          test -n "$DWG"
+          test -s "$DWG"
+          cp "$DWG" output/952251_Графическая_часть.dwg
+
+          SIG=$(head -c 6 output/952251_Графическая_часть.dwg)
+          echo "DWG_SIGNATURE=$SIG" | tee evidence/dwg-signature.txt
+          case "$SIG" in AC10*) ;; *) echo "Not a genuine DWG signature"; exit 31;; esac
+          file output/952251_Графическая_часть.dwg | tee evidence/dwg-file-type.txt
+          sha256sum output/952251_Графическая_часть.dwg | tee evidence/dwg-sha256.txt
+
+      - name: Reopen DWG independently in ODA and round-trip to DXF
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cp output/952251_Графическая_часть.dwg verify_in/952251_graphics.dwg
+          ODA=/tmp/squashfs-root/AppRun
+          xvfb-run -a "$ODA" "$PWD/verify_in" "$PWD/verify_out" ACAD2018 DXF 0 1 "*.dwg"             > evidence/oda-dwg-to-dxf.log 2>&1
+          cat evidence/oda-dwg-to-dxf.log
+          RT=$(find verify_out -type f -iname '*.dxf' | head -1)
+          test -n "$RT"
+          test -s "$RT"
+          cp "$RT" evidence/952251_roundtrip.dxf
+          file evidence/952251_roundtrip.dxf | tee evidence/roundtrip-file-type.txt
+
+      - name: Strict geometry comparison after DWG round-trip
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY' | tee evidence/geometry-compare.txt
+          import ezdxf, math
+          from pathlib import Path
+          from collections import Counter
+
+          src=ezdxf.readfile("input/952251_graphics_final.dxf")
+          rt=ezdxf.readfile("evidence/952251_roundtrip.dxf")
+
+          def expand(entities, depth=0):
+              if depth>8: raise RuntimeError("nested INSERT depth")
+              for e in entities:
+                  if e.dxftype()=="INSERT":
+                      yield from expand(list(e.virtual_entities()), depth+1)
+                  else:
+                      yield e
+
+          def r(x): return round(float(x),5)
+          def pt(v): return (r(v.x),r(v.y))
+
+          def canon(doc):
+              lines=[]; circles=[]; texts=[]
+              types=Counter()
+              for e in expand(list(doc.modelspace())):
+                  t=e.dxftype(); types[t]+=1
+                  if t=="LINE":
+                      a,b=pt(e.dxf.start),pt(e.dxf.end)
+                      lines.append(tuple(sorted((a,b))))
+                  elif t in ("LWPOLYLINE","POLYLINE"):
+                      if t=="LWPOLYLINE":
+                          ps=[(r(x),r(y)) for x,y,*_ in e.get_points("xyseb")]
+                          closed=bool(e.closed)
+                      else:
+                          ps=[pt(v.dxf.location) for v in e.vertices]
+                          closed=bool(e.is_closed)
+                      for a,b in zip(ps,ps[1:]):
+                          lines.append(tuple(sorted((a,b))))
+                      if closed and len(ps)>2:
+                          lines.append(tuple(sorted((ps[-1],ps[0]))))
+                  elif t=="CIRCLE":
+                      circles.append((pt(e.dxf.center),r(e.dxf.radius)))
+                  elif t=="TEXT":
+                      texts.append((str(e.dxf.text),pt(e.dxf.insert)))
+                  elif t=="MTEXT":
+                      texts.append((str(e.plain_text()),pt(e.dxf.insert)))
+              return sorted(lines),sorted(circles),sorted(texts),types
+
+          sl,sc,st,sty=canon(src)
+          rl,rc,rtx,rty=canon(rt)
+          print("SOURCE_TYPES=",dict(sty))
+          print("ROUNDTRIP_TYPES=",dict(rty))
+          print("SOURCE_LINE_PRIMITIVES=",len(sl),"ROUNDTRIP_LINE_PRIMITIVES=",len(rl))
+          print("SOURCE_CIRCLES=",len(sc),"ROUNDTRIP_CIRCLES=",len(rc))
+          print("SOURCE_TEXTS=",len(st),"ROUNDTRIP_TEXTS=",len(rtx))
+
+          if len(sc)!=52 or len(rc)!=52:
+              raise SystemExit("circle count mismatch")
+          if sl!=rl:
+              missing=[x for x in sl if x not in rl][:10]
+              extra=[x for x in rl if x not in sl][:10]
+              print("MISSING_LINES=",missing)
+              print("EXTRA_LINES=",extra)
+              raise SystemExit("line/polyline geometry mismatch")
+          if sc!=rc:
+              raise SystemExit("circle geometry mismatch")
+          if st!=rtx:
+              print("SOURCE_TEXT=",st)
+              print("ROUNDTRIP_TEXT=",rtx)
+              raise SystemExit("text content/position mismatch")
+
+          allpts=[]
+          for a,b in sl: allpts.extend([a,b])
+          for c,rad in sc:
+              allpts.extend([(c[0]-rad,c[1]-rad),(c[0]+rad,c[1]+rad)])
+          minx=min(x for x,y in allpts); maxx=max(x for x,y in allpts)
+          miny=min(y for x,y in allpts); maxy=max(y for x,y in allpts)
+          print("SOURCE_GEOMETRY_BBOX=",minx,miny,maxx,maxy)
+          print("RESULT=PASS_ODA_DWG_ROUNDTRIP_GEOMETRY")
+          PY
+
+      - name: Final binary gate and artifact
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test -s output/952251_Графическая_часть.dwg
+          grep -q '^RESULT=PASS_ODA_DWG_ROUNDTRIP_GEOMETRY$' evidence/geometry-compare.txt
+          head -c 6 output/952251_Графическая_часть.dwg | grep -q '^AC10'
+          echo "RESULT=PASS_GENUINE_DWG_VERIFIED_BY_ODA_REOPEN" | tee evidence/result.txt
+
+      - name: Upload verified DWG
+        uses: actions/upload-artifact@v4
+        with:
+          name: 952251-oda-native-dwg
+          if-no-files-found: error
+          path: |
+            output/952251_Графическая_часть.dwg
+            evidence/dwg-signature.txt
+            evidence/dwg-file-type.txt
+            evidence/dwg-sha256.txt
+            evidence/geometry-compare.txt
+            evidence/result.txt
