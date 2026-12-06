@@ -39,7 +39,7 @@ jobs:
           sudo rm -f /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/ascon*.list || true
           sudo apt-get clean
           sudo apt-get -o Acquire::Retries=8 update
-          sudo apt-get -o Acquire::Retries=8 install -y --no-install-recommends curl ca-certificates dbus dbus-x11 procps unzip tigervnc-standalone-server openbox xdotool x11-utils scrot libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0 libxcb-cursor0 libxcb-ewmh2 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-util1 libxcb-xinerama0 libxkbcommon-x11-0 libxcb-composite0 libxcb-shape0 libxv1 libopengl0 libglu1-mesa
+          sudo apt-get -o Acquire::Retries=8 install -y --no-install-recommends curl ca-certificates desktop-file-utils dbus dbus-x11 procps unzip tigervnc-standalone-server openbox xdotool x11-utils x11-apps scrot libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0 libxcb-cursor0 libxcb-ewmh2 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-util1 libxcb-xinerama0 libxkbcommon-x11-0 libxcb-composite0 libxcb-shape0 libxv1 libopengl0 libglu1-mesa
           echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
           echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
           sudo apt-get -o Acquire::Retries=8 update
