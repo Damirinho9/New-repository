@@ -38,7 +38,7 @@ jobs:
           out=Path("input/952251_graphics_final.dxf")
           doc=ezdxf.new("R2010")
           msp=doc.modelspace()
-          for name in ["WALL","LIGHT","TEXT","SCHEME"]:
+          for name in ["WALL","LIGHT","TEXT","SCHEME","PANEL"]:
               if name not in doc.layers:
                   doc.layers.add(name)
 
@@ -77,6 +77,11 @@ jobs:
                       msp.add_line((X-.18,Y+.18),(X+.18,Y-.18),dxfattribs={"layer":"LIGHT"})
                       k+=1
 
+          msp.add_lwpolyline([(47.5,8.7),(48.5,8.7),(48.5,9.5),(47.5,9.5),(47.5,8.7)],dxfattribs={"layer":"PANEL"})
+          msp.add_text("ЩО",height=.3,dxfattribs={"layer":"TEXT"}).set_placement((47.65,8.92))
+          msp.add_lwpolyline([(47.5,9.8),(48.5,9.8),(48.5,10.6),(47.5,10.6),(47.5,9.8)],dxfattribs={"layer":"PANEL"})
+          msp.add_text("ЩОа",height=.3,dxfattribs={"layer":"TEXT"}).set_placement((47.65,10.02))
+
           msp.add_text("Вариант 5. 56x40 м. Всего 86 светильников.",height=.7,dxfattribs={"layer":"TEXT"}).set_placement((0,42))
           doc.saveas(out)
 
@@ -108,10 +113,10 @@ jobs:
           print("ENTITY_COUNT=",len(items))
           print("ENTITY_COUNTS=",dict(c))
           print("GEOMETRY_FINGERPRINT=",fp)
-          if len(items)!=136: raise SystemExit("wrong entity count")
-          if c != Counter({"LINE":68,"CIRCLE":52,"LWPOLYLINE":8,"TEXT":8}):
+          if len(items)!=140: raise SystemExit("wrong entity count")
+          if c != Counter({"LINE":68,"CIRCLE":52,"LWPOLYLINE":10,"TEXT":10}):
               raise SystemExit("wrong source entity types")
-          if fp!="58eb012b9712301b04deeb13c043705e2dea79c5929e41c7f8f62e67e7388aa3":
+          if fp!="5c3c53c189bb580630861c4a9eedf89ae3e3bf856950c870c2c09fba1c9836ec":
               raise SystemExit("source geometry fingerprint mismatch")
           print("RESULT=PASS_EXACT_SOURCE_GEOMETRY")
           PY
