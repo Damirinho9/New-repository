@@ -1,0 +1,147 @@
+name: KOMPAS 7338048 native AVI autodiscovery
+
+on:
+  push:
+    branches: [kompas-7338048-animation-native]
+    paths:
+      - 'kompas7338048/native-avi-autodiscovery-trigger.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install KOMPAS v25 SDK and install native AVI application
+        shell: bash
+        run: |
+          set -euxo pipefail
+          MIRROR=""
+          for m in "https://mirror.math.princeton.edu/pub/ubuntu" "https://mirrors.edge.kernel.org/ubuntu" "https://archive.ubuntu.com/ubuntu"; do
+            if curl -LfsS --connect-timeout 5 --max-time 12 "$m/dists/noble/InRelease" -o /tmp/inrelease; then MIRROR="$m"; break; fi
+          done
+          test -n "$MIRROR"
+          sudo tee /etc/apt/sources.list.d/ubuntu.sources >/dev/null <<EOF
+          Types: deb
+          URIs: $MIRROR
+          Suites: noble noble-updates noble-backports noble-security
+          Components: main restricted universe multiverse
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+          sudo rm -f /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/ascon*.list || true
+          sudo apt-get clean
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends wget curl ca-certificates gnupg desktop-file-utils dbus dbus-x11 procps unzip tigervnc-standalone-server openbox xdotool libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0 libxcb-cursor0 libxcb-ewmh2 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-util1 libxcb-xinerama0 libxkbcommon-x11-0 libxcb-composite0 libxcb-shape0 libxv1 libopengl0 libglu1-mesa g++ ffmpeg
+          echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
+          echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ascon-kompas-study-v25 ascon-kompas-sdk-v25 ascon-kompas3d-v25
+
+          BIN=/opt/ascon/kompas3d-v25/Bin
+          INC=/opt/ascon/kompas3d-v25/SDK/KsAPI/Include
+          APPDIR=/opt/ascon/kompas3d-v25/Libs/7338048NativeAvi
+          g++ -std=c++20 -D__cdecl= -O2 -fPIC -shared -fvisibility=hidden -I"$INC"             kompas7338048/native_app/native_avi_app.cpp             -o /tmp/lib7338048NativeAvi.rtw
+          nm -D --defined-only /tmp/lib7338048NativeAvi.rtw | tee /tmp/native-symbols.txt
+          grep -q LoadKompasLibrary /tmp/native-symbols.txt
+          grep -q UnloadKompasLibrary /tmp/native-symbols.txt
+
+          test -f /opt/ascon/kompas3d-v25/Libs/IFCTools/IFCTools.xml
+          python3 - <<'PY'
+          from pathlib import Path
+          src=Path('/opt/ascon/kompas3d-v25/Libs/IFCTools/IFCTools.xml')
+          txt=src.read_text(encoding='utf-16')
+          txt=txt.replace('APP_IFCTools','APP_7338048NativeAvi')
+          txt=txt.replace('IFCTools','7338048NativeAvi')
+          # Keep the proven XML schema, but give our app a distinct visible title.
+          import re
+          txt=re.sub(r'title="[^"]*"', 'title="7338048 Native AVI"', txt, count=1)
+          Path('/tmp/7338048NativeAvi.xml').write_text(txt,encoding='utf-16')
+          print(txt[:1200])
+          PY
+          sudo mkdir -p "$APPDIR"
+          sudo cp /tmp/lib7338048NativeAvi.rtw "$APPDIR/lib7338048NativeAvi.rtw"
+          sudo cp /tmp/7338048NativeAvi.xml "$APPDIR/7338048NativeAvi.xml"
+          sudo chmod 755 "$APPDIR/lib7338048NativeAvi.rtw"
+          sudo chmod 644 "$APPDIR/7338048NativeAvi.xml"
+          find "$APPDIR" -maxdepth 1 -type f -ls
+          file "$APPDIR/lib7338048NativeAvi.rtw"
+
+      - name: Start KOMPAS and run auto-discovered native AVI application
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p logs native7338048 animation7338048 video7338048 "$RUNNER_TEMP/xdg" "$RUNNER_TEMP/home"
+          chmod 700 "$RUNNER_TEMP/xdg"
+          BIN=/opt/ascon/kompas3d-v25/Bin
+          export HOME="$RUNNER_TEMP/home"
+          export XDG_CONFIG_HOME="$HOME/.config"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          export PYTHONPATH="$BIN"
+          export PYTHONIOENCODING=utf-8
+          export QT_QPA_PLATFORM=xcb
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export LD_LIBRARY_PATH="$BIN"
+          export K733_FRAMES_DIR="$GITHUB_WORKSPACE/video7338048/frames"
+          export K733_AVI_PATH="$GITHUB_WORKSPACE/video7338048/7338048_Анимация_КОМПАС.avi"
+          export K733_FPS=25
+          unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy || true
+
+          mkdir -p "$XDG_CONFIG_HOME/ascon/KOMPAS-3D Study/25" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D/25"
+          RES=$(find "$BIN" -type f -name QtResources.bin -print -quit || true)
+          if [ -n "$RES" ]; then
+            cp -f "$RES" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D Study/25/QtResources.bin" || true
+            cp -f "$RES" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D/25/QtResources.bin" || true
+          fi
+          Xtigervnc :99 -geometry 1920x1080 -depth 24 -SecurityTypes None -localhost yes -rfbport 5999 >logs/xvnc.out 2>logs/xvnc.err &
+          XV=$!; sleep 3; export DISPLAY=:99
+          openbox >logs/openbox.out 2>logs/openbox.err & OB=$!; sleep 2
+          dbus-run-session -- env HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" DISPLAY=:99 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 LD_LIBRARY_PATH="$BIN" K733_FRAMES_DIR="$K733_FRAMES_DIR" K733_AVI_PATH="$K733_AVI_PATH" K733_FPS="$K733_FPS" "$BIN/kStudy" -automation >logs/study.out 2>logs/study.err &
+          sleep 3
+          KP=$(pgrep -x kStudy | head -1 || true); test -n "$KP"
+          trap 'kill "$KP" "$OB" "$XV" 2>/dev/null || true' EXIT
+          for i in $(seq 1 35); do
+            LIC=$(xdotool search --onlyvisible --name 'ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ' 2>/dev/null | head -1 || true)
+            if [ -n "$LIC" ]; then xdotool windowactivate "$LIC" || true; xdotool mousemove --window "$LIC" 420 630; xdotool click 1; sleep 4; break; fi
+            sleep 1
+          done
+          ready=0
+          for i in $(seq 1 60); do
+            if timeout 5 python3 -c 'import ksapi; a=ksapi.GetKompas(); assert a is not None; print(a.GetApplicationName(True),a.GetBuildNumber())' >>logs/api.txt 2>&1; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+
+          python3 kompas7338048/calculate.py | tee logs/calculate.txt
+          python3 -u kompas7338048/build_gears.py | tee logs/gears.txt
+          python3 -u kompas7338048/build_rack.py | tee logs/rack.txt
+          python3 -u kompas7338048/build_parts.py | tee logs/parts.txt
+          python3 -u kompas7338048/build_assembly.py | tee logs/assembly.txt
+          python3 -u kompas7338048/build_animation_native.py | tee logs/animation.txt
+          grep -q RESULT=7338048_ANIMATION_NATIVE_BUILD_PASS logs/animation.txt
+          python3 -u kompas7338048/generate_kompas_native_frames.py | tee logs/frames.txt
+          grep -q RESULT=7338048_KOMPAS_NATIVE_FRAMES_PASS logs/frames.txt
+          test "$(find video7338048/frames -type f -name 'frame*.jpg' | wc -l)" -eq 136
+
+          python3 -u kompas7338048/native_app/run_autodiscovered_native_avi.py | tee logs/autodiscovery.txt
+          grep -q RESULT=7338048_NATIVE_AVI_AUTODISCOVERY_PASS logs/autodiscovery.txt
+          test -s video7338048/7338048_Анимация_КОМПАС.avi
+
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,avg_frame_rate,nb_frames,duration -of default=noprint_wrappers=1 video7338048/7338048_Анимация_КОМПАС.avi | tee logs/ffprobe.txt
+          grep -q 'codec_name=mjpeg' logs/ffprobe.txt
+          grep -q 'nb_frames=136' logs/ffprobe.txt
+          echo RESULT=7338048_NATIVE_AVI_AUTODISCOVERY_FINAL_PASS | tee logs/final.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7338048-native-avi-autodiscovery
+          path: |
+            animation7338048/7338048_Механизм_Сборка_ANIMATION.a3d
+            video7338048/7338048_Анимация_КОМПАС.avi
+            logs/
+          if-no-files-found: warn
