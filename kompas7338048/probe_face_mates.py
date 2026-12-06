@@ -55,10 +55,11 @@ def desc(obj):
     except Exception: pass
     f=as_face(obj)
     if f is not None:
-        try:
-            rec.update({"face":True,"cylinder":bool(f.IsCylinder()),"radius":float(f.GetRadius()),"area":float(f.GetArea())})
-        except Exception as e:
-            rec.update({"face":True,"face_error":repr(e)})
+        rec["face"]=True
+        try: rec["cylinder"]=bool(f.IsCylinder())
+        except Exception as e: rec["cylinder_error"]=repr(e)
+        try: rec["radius"]=float(f.GetRadius())
+        except Exception as e: rec["radius_error"]=repr(e)
     else:
         rec["face"]=False
     return rec
