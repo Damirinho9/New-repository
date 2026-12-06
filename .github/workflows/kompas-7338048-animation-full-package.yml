@@ -43,13 +43,21 @@ jobs:
 
           apt-cache show ascon-kompas3d-study-v25-full | tee logs/full-package-show.txt
           apt-cache depends ascon-kompas3d-study-v25-full | tee logs/full-package-depends.txt
+          apt-cache depends --recurse --important ascon-kompas3d-study-v25-full | tee logs/full-package-depends-recursive.txt
 
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=8 install -y ascon-kompas3d-study-v25-full
-          dpkg -l | grep -i ascon | tee logs/ascon-full-installed.txt
+          apt-cache search ascon | tee logs/ascon-search-all.txt
+          grep -Ei 'anim|mechan|motion|simulation|механ|анимац|движ' logs/ascon-search-all.txt | tee logs/ascon-animation-candidates.txt || true
 
-          find /opt/ascon -type f \( -iname '*animat*' -o -iname '*.rtw' -o -iname '*motion*' -o -iname '*mechanic*' -o -iname '*kinematic*' \) -print | tee logs/full-animation-files.txt || true
-          find /opt/ascon/kompas3d-v25/Libs -maxdepth 3 -type f -print | sort | tee logs/full-libs-tree.txt || true
-          echo "RESULT=7338048_FULL_PACKAGE_PROBE_PASS" | tee logs/result.txt
+          DIRECT=$(apt-cache depends ascon-kompas3d-study-v25-full | awk '/Depends:/{print $2}' | tr -d '<>' | sort -u)
+          : > logs/direct-dependency-descriptions.txt
+          for p in $DIRECT; do
+            echo "===== $p =====" | tee -a logs/direct-dependency-descriptions.txt
+            apt-cache show "$p" 2>/dev/null | grep -E '^(Package|Version|Description|Depends):' | tee -a logs/direct-dependency-descriptions.txt || true
+          done
+
+          grep -Ei 'anim|mechan|motion|simulation|механ|анимац|движ'             logs/full-package-depends.txt logs/full-package-depends-recursive.txt             logs/direct-dependency-descriptions.txt logs/ascon-animation-candidates.txt             | tee logs/relevant-animation-deps.txt || true
+
+          echo "RESULT=7338048_FULL_PACKAGE_DEPS_PROBE_PASS" | tee logs/result.txt
 
       - uses: actions/upload-artifact@v4
         if: always()
