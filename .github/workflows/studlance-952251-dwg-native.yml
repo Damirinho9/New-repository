@@ -257,6 +257,10 @@ jobs:
             xdotool key ctrl+v
             sleep 3
             import -display :99 -window root "$SHOT" || true
+            # Search returns "Сохранить как шаблон..." first and the real
+            # "Сохранить как..." second. Select the second command explicitly.
+            xdotool key Down
+            sleep 1
             xdotool key Return
             sleep 5
           }
