@@ -74,38 +74,47 @@ shaft1=parts.GetPart(0); gear2=parts.GetPart(1); wheel4=parts.GetPart(3); shaft5
 
 # Probe points on the coincident cylindrical surfaces, away from end edges.
 q=10.0/math.sqrt(2.0)
-points={
-    # Off coordinate planes and away from end edges.
-    "pair1":(q,q,8.0),
-    "pair4":(86.0+q,q,4.0),
-}
-found={}
-for key,pt in points.items():
-    arr=top.FindObjectsByPoint(pt[0],pt[1],pt[2],False)
-    recs=[]
-    objs=[]
-    for obj in arr:
-        d=desc(obj); recs.append(d)
-        if d.get("face") and d.get("cylinder"):
-            objs.append((as_face(obj),d))
-    print("POINT_OBJECTS",key,pt,json.dumps(recs,ensure_ascii=False),flush=True)
-    found[key]=objs
+def face_from_component(part, basename, radius, points):
+    seen=[]
+    for pt in points:
+        for first in (True, False):
+            try:
+                arr=part.FindObjectsByPoint(float(pt[0]),float(pt[1]),float(pt[2]),first)
+            except Exception as e:
+                print("PART_FIND_ERR",basename,pt,first,repr(e),flush=True)
+                continue
+            recs=[]
+            for obj in arr:
+                d=desc(obj); recs.append(d)
+                f=as_face(obj)
+                if f is not None:
+                    try:
+                        cyl=bool(f.IsCylinder()); rad=float(f.GetRadius())
+                    except Exception:
+                        continue
+                    if cyl and abs(rad-radius)<0.2:
+                        print("PART_FACE_FOUND",basename,pt,first,d,flush=True)
+                        return f
+            seen.extend(recs)
+            print("PART_POINT_OBJECTS",basename,pt,first,json.dumps(recs,ensure_ascii=False),flush=True)
+    raise RuntimeError(f"component cylindrical face not found {basename}, seen={seen}")
 
-def face_for(items,basename,radius=10.0):
-    for obj,d in items:
-        if d.get("part_file")==basename and abs(float(d.get("radius",-999))-radius)<0.2:
-            return obj
-    raise RuntimeError(f"face not found {basename} in {[d for _,d in items]}")
+q=10.0/math.sqrt(2.0)
 
-f_gear2=face_for(found["pair1"],"7338048_Шестерня_2_z25_m4.m3d")
-f_shaft1=face_for(found["pair1"],"7338048_Вал_1_ведущий.m3d")
-f_wheel4=face_for(found["pair4"],"7338048_Колесо_4_z18_m4.m3d")
-f_shaft5=face_for(found["pair4"],"7338048_Вал_5_ведомый.m3d")
+# Query each component directly. Candidate coordinates include both local
+# component coordinates and already transformed assembly coordinates.
+f_gear2=face_from_component(gear2,"7338048_Шестерня_2_z25_m4.m3d",10.0,
+                            [(q,q,8.0),(q,q,13.0)])
+f_shaft1=face_from_component(shaft1,"7338048_Вал_1_ведущий.m3d",10.0,
+                             [(q,q,13.0),(q,q,8.0)])
+f_wheel4=face_from_component(wheel4,"7338048_Колесо_4_z18_m4.m3d",10.0,
+                             [(q,q,4.0),(86.0+q,q,4.0)])
+f_shaft5=face_from_component(shaft5,"7338048_Вал_5_ведомый.m3d",10.0,
+                             [(q,q,10.0),(86.0+q,q,5.0),(86.0+q,q,10.0)])
+
 print("FACES_SELECTED",
-      "gear2",f_gear2.GetRadius(),
-      "shaft1",f_shaft1.GetRadius(),
-      "wheel4",f_wheel4.GetRadius(),
-      "shaft5",f_shaft5.GetRadius(),flush=True)
+      f_gear2.GetRadius(),f_shaft1.GetRadius(),
+      f_wheel4.GetRadius(),f_shaft5.GetRadius(),flush=True)
 
 mates=d3.GetMateConstraints()
 def add_conc(a,b,label):
