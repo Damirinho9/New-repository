@@ -146,6 +146,9 @@ jobs:
           python3 -u kompas7338048/probe_mates_animation.py | tee logs/probe-mates-animation.txt
           grep -q 'RESULT=7338048_MATES_ANIMATION_PROBE_PASS' logs/probe-mates-animation.txt
 
+          python3 -u kompas7338048/probe_mate_details.py | tee logs/probe-mate-details.txt
+          grep -q 'RESULT=7338048_MATE_DETAILS_PASS' logs/probe-mate-details.txt
+
           python3 -u kompas7338048/verify_native.py | tee logs/verify-native.txt
           grep -q 'RESULT=7338048_NATIVE_VERIFY_PASS' logs/verify-native.txt
 
