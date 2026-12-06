@@ -78,9 +78,9 @@ jobs:
                       k+=1
 
           msp.add_lwpolyline([(47.5,8.7),(48.5,8.7),(48.5,9.5),(47.5,9.5),(47.5,8.7)],dxfattribs={"layer":"PANEL"})
-          msp.add_text("ЩО",height=.3,dxfattribs={"layer":"TEXT"}).set_placement((47.65,8.92))
+          msp.add_text("ЩО",height=.35,dxfattribs={"layer":"TEXT"}).set_placement((47.65,8.92))
           msp.add_lwpolyline([(47.5,9.8),(48.5,9.8),(48.5,10.6),(47.5,10.6),(47.5,9.8)],dxfattribs={"layer":"PANEL"})
-          msp.add_text("ЩОа",height=.3,dxfattribs={"layer":"TEXT"}).set_placement((47.65,10.02))
+          msp.add_text("ЩОа",height=.35,dxfattribs={"layer":"TEXT"}).set_placement((47.65,10.02))
 
           msp.add_text("Вариант 5. 56x40 м. Всего 86 светильников.",height=.7,dxfattribs={"layer":"TEXT"}).set_placement((0,42))
           doc.saveas(out)
