@@ -213,36 +213,75 @@ jobs:
           OUT="$(pwd)/output/952251_graphics.dwg"
           RT="$(pwd)/evidence/952251_roundtrip.dxf"
 
+          choose_file_type() {
+            local WID="$1"
+            local LABEL="$2"
+            local SHOT="$3"
+            # Generic KOMPAS QFileDialog 850x538: file-type combo is at ~620,475.
+            xdotool mousemove --window "$WID" --sync 620 475
+            xdotool click 1
+            sleep 1
+            xdotool type --delay 25 "$LABEL"
+            sleep 1
+            import -display :99 -window root "$SHOT" || true
+            xdotool key Return
+            sleep 2
+          }
+
+          set_file_name() {
+            local WID="$1"
+            local VALUE="$2"
+            # "Имя файла" editor in the same dialog.
+            xdotool mousemove --window "$WID" --sync 350 445
+            xdotool click 1
+            xdotool key ctrl+a
+            printf '%s' "$VALUE" | xclip -selection clipboard
+            xdotool key ctrl+v
+            sleep 1
+          }
+
+          confirm_file_dialog() {
+            local WID="$1"
+            # Open/Save button at the lower-right of the standard KOMPAS file dialog.
+            xdotool mousemove --window "$WID" --sync 670 507
+            xdotool click 1
+            sleep 7
+          }
+
+          invoke_save_as() {
+            local SHOT="$1"
+            xdotool windowfocus --sync "$MAIN"
+            xdotool key alt+slash
+            sleep 2
+            printf 'Сохранить как' | xclip -selection clipboard
+            xdotool key ctrl+v
+            sleep 3
+            import -display :99 -window root "$SHOT" || true
+            xdotool key Return
+            sleep 5
+          }
+
+          # Import the DXF through the explicitly selected AutoCAD DXF filter.
           xdotool windowfocus --sync "$MAIN"
           xdotool key ctrl+o
           sleep 4
-          import -display :99 -window root evidence/04_open_dxf_dialog.png || true
           OPEN_WID=$(xdotool getwindowfocus || true)
           echo "OPEN_WID=$OPEN_WID" | tee evidence/open-dialog.txt
           xdotool getwindowname "$OPEN_WID" 2>/dev/null | tee -a evidence/open-dialog.txt || true
+          import -display :99 -window root evidence/04_open_dxf_dialog.png || true
+          test "$OPEN_WID" != "$MAIN"
 
-          # Inspect the actual file-type choices offered by KOMPAS-Graphic.
-          # Coordinates are relative to the proven 850x538 "Выберите файлы для открытия" dialog.
-          xdotool mousemove --window "$OPEN_WID" --sync 620 475
-          xdotool click 1
-          sleep 2
-          import -display :99 -window root evidence/04b_open_filetype_dropdown.png || true
-          xdotool key Escape || true
-          sleep 1
+          choose_file_type "$OPEN_WID" "AutoCAD DXF" evidence/04b_open_autocad_dxf_selected.png
+          set_file_name "$OPEN_WID" "$SRC"
+          import -display :99 -window root evidence/04c_open_dxf_filename.png || true
+          confirm_file_dialog "$OPEN_WID"
 
-          xdotool key ctrl+l || true
-          sleep 1
-          printf '%s' "$SRC" | xclip -selection clipboard
-          xdotool key ctrl+v
-          sleep 1
-          xdotool key Return
-          sleep 6
-          import -display :99 -window root evidence/05_after_dxf_path.png || true
-
+          # Accept any DXF import-parameters dialog with its defaults.
           for n in 1 2 3; do
             F=$(xdotool getwindowfocus || true)
             T=$(xdotool getwindowname "$F" 2>/dev/null || true)
-            echo "IMPORT_DIALOG_${n}=$F TITLE=$T" | tee -a evidence/import-dialogs.txt
+            echo "IMPORT_STAGE_${n}=$F TITLE=$T" | tee -a evidence/import-stages.txt
+            import -display :99 -window root "evidence/05_import_stage_${n}.png" || true
             if [ "$F" != "$MAIN" ]; then
               xdotool key Return || true
               sleep 5
@@ -258,65 +297,58 @@ jobs:
             xdotool key Escape || true
             sleep 2
           fi
-
           xdotool windowfocus --sync "$MAIN"
           import -display :99 -window root evidence/06_dxf_opened.png || true
 
-          xdotool key ctrl+shift+s
-          sleep 4
-          import -display :99 -window root evidence/07_save_as_dialog.png || true
+          # Native KOMPAS "Сохранить как..." command through the official command-search field.
+          invoke_save_as evidence/07_save_as_search.png
           SAVE_WID=$(xdotool getwindowfocus || true)
           echo "SAVE_WID=$SAVE_WID" | tee evidence/save-dialog.txt
           xdotool getwindowname "$SAVE_WID" 2>/dev/null | tee -a evidence/save-dialog.txt || true
+          import -display :99 -window root evidence/07b_save_as_dialog.png || true
+          test "$SAVE_WID" != "$MAIN"
 
-          xdotool key ctrl+l || true
-          sleep 1
-          printf '%s' "$OUT" | xclip -selection clipboard
-          xdotool key ctrl+v
-          sleep 1
-          xdotool key Return
-          sleep 7
+          choose_file_type "$SAVE_WID" "AutoCAD DWG" evidence/07c_save_autocad_dwg_selected.png
+          set_file_name "$SAVE_WID" "$OUT"
+          import -display :99 -window root evidence/07d_save_dwg_filename.png || true
+          confirm_file_dialog "$SAVE_WID"
 
+          # Export settings may appear after Save. Accept defaults, waiting for the binary DWG.
           for n in 1 2 3 4; do
             [ -s "$OUT" ] && break
             F=$(xdotool getwindowfocus || true)
             T=$(xdotool getwindowname "$F" 2>/dev/null || true)
-            echo "SAVE_STAGE_${n}=$F TITLE=$T" | tee -a evidence/save-stages.txt
-            import -display :99 -window root "evidence/08_save_stage_${n}.png" || true
-            xdotool key Return || true
+            echo "DWG_EXPORT_STAGE_${n}=$F TITLE=$T" | tee -a evidence/dwg-export-stages.txt
+            import -display :99 -window root "evidence/08_dwg_export_stage_${n}.png" || true
+            if [ "$F" != "$MAIN" ]; then
+              xdotool key Return || true
+            fi
             sleep 5
           done
 
-          import -display :99 -window root evidence/09_after_dwg_save.png || true
           test -s "$OUT"
           head -c 6 "$OUT" | tee evidence/dwg-signature-pre-reopen.txt
           grep -q '^AC10' evidence/dwg-signature-pre-reopen.txt
           sha256sum "$OUT" | tee evidence/dwg-sha256-pre-reopen.txt
+          import -display :99 -window root evidence/09_after_dwg_save.png || true
 
-          xdotool windowfocus --sync "$MAIN"
-          xdotool key ctrl+w
-          sleep 3
-          CLOSE_F=$(xdotool getwindowfocus || true)
-          if [ "$CLOSE_F" != "$MAIN" ]; then
-            xdotool key Escape || true
-            sleep 2
-          fi
-
+          # Reopen exactly the generated DWG in KOMPAS using the AutoCAD DWG filter.
           xdotool windowfocus --sync "$MAIN"
           xdotool key ctrl+o
           sleep 4
-          xdotool key ctrl+l || true
-          sleep 1
-          printf '%s' "$OUT" | xclip -selection clipboard
-          xdotool key ctrl+v
-          sleep 1
-          xdotool key Return
-          sleep 7
+          REOPEN_WID=$(xdotool getwindowfocus || true)
+          echo "REOPEN_WID=$REOPEN_WID" | tee evidence/reopen-dialog.txt
+          xdotool getwindowname "$REOPEN_WID" 2>/dev/null | tee -a evidence/reopen-dialog.txt || true
+          test "$REOPEN_WID" != "$MAIN"
+          choose_file_type "$REOPEN_WID" "AutoCAD DWG" evidence/10a_reopen_autocad_dwg_selected.png
+          set_file_name "$REOPEN_WID" "$OUT"
+          confirm_file_dialog "$REOPEN_WID"
 
           for n in 1 2 3; do
             F=$(xdotool getwindowfocus || true)
             T=$(xdotool getwindowname "$F" 2>/dev/null || true)
             echo "REOPEN_STAGE_${n}=$F TITLE=$T" | tee -a evidence/reopen-stages.txt
+            import -display :99 -window root "evidence/10b_reopen_stage_${n}.png" || true
             if [ "$F" != "$MAIN" ]; then
               xdotool key Return || true
               sleep 5
@@ -335,20 +367,25 @@ jobs:
           xdotool windowfocus --sync "$MAIN"
           import -display :99 -window root evidence/10_reopened_dwg.png || true
 
-          xdotool key ctrl+shift+s
-          sleep 4
-          xdotool key ctrl+l || true
-          sleep 1
-          printf '%s' "$RT" | xclip -selection clipboard
-          xdotool key ctrl+v
-          sleep 1
-          xdotool key Return
-          sleep 7
+          # Round-trip the reopened DWG back to DXF using the same native Save As path.
+          invoke_save_as evidence/11a_roundtrip_save_as_search.png
+          RT_WID=$(xdotool getwindowfocus || true)
+          echo "RT_SAVE_WID=$RT_WID" | tee evidence/roundtrip-save-dialog.txt
+          xdotool getwindowname "$RT_WID" 2>/dev/null | tee -a evidence/roundtrip-save-dialog.txt || true
+          test "$RT_WID" != "$MAIN"
+          choose_file_type "$RT_WID" "AutoCAD DXF" evidence/11b_roundtrip_autocad_dxf_selected.png
+          set_file_name "$RT_WID" "$RT"
+          confirm_file_dialog "$RT_WID"
+
           for n in 1 2 3 4; do
             [ -s "$RT" ] && break
             F=$(xdotool getwindowfocus || true)
-            echo "ROUNDTRIP_STAGE_${n}=$F" | tee -a evidence/roundtrip-stages.txt
-            xdotool key Return || true
+            T=$(xdotool getwindowname "$F" 2>/dev/null || true)
+            echo "ROUNDTRIP_STAGE_${n}=$F TITLE=$T" | tee -a evidence/roundtrip-stages.txt
+            import -display :99 -window root "evidence/11c_roundtrip_stage_${n}.png" || true
+            if [ "$F" != "$MAIN" ]; then
+              xdotool key Return || true
+            fi
             sleep 5
           done
 
