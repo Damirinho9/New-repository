@@ -5,6 +5,7 @@ on:
     branches: [studlance-952251-dwg-native]
     paths:
       - ".github/workflows/studlance-952251-oda-dwg.yml"
+      - "studlance_952251/**"
   workflow_dispatch:
 
 jobs:
@@ -26,89 +27,36 @@ jobs:
           python3 -m pip install --break-system-packages ezdxf
           mkdir -p input oda_in oda_out verify_in verify_out output evidence
 
-      - name: Reconstruct exact drawing geometry
+      - name: Restore exact corrected DXF and verify fingerprint
         shell: bash
         run: |
           set -euxo pipefail
+          base64 -d studlance_952251/952251_graphics_final.dxf.gz.b64 | gzip -dc > input/952251_graphics_final.dxf
+          test -s input/952251_graphics_final.dxf
+          echo "fb36968b0e4d0632d488461d9bf40eb7d078126b4a673c6ca045caaa6c70caa3  input/952251_graphics_final.dxf" | sha256sum -c -
           python3 - <<'PY' | tee evidence/source-geometry.txt
-          from pathlib import Path
+          import ezdxf, json, hashlib
           from collections import Counter
-          import ezdxf, math, json, hashlib
-
-          out=Path("input/952251_graphics_final.dxf")
-          doc=ezdxf.new("R2010")
-          msp=doc.modelspace()
-          for name in ["WALL","LIGHT","TEXT","SCHEME","PANEL"]:
-              if name not in doc.layers:
-                  doc.layers.add(name)
-
-          msp.add_lwpolyline([(0,0),(56,0),(56,40),(0,40),(0,0)],dxfattribs={"layer":"WALL"})
-          rooms=[
-              ("Комната отдыха",0,0,7,8),
-              ("Бытовка",35,0,7,8),
-              ("Инструментальная",42,0,7,8),
-              ("Контора",49,0,7,8),
-              ("Вентиляторная",49,10,7,4),
-              ("ТП",49,14,7,8),
-              ("Склад",49,22,7,18),
-          ]
-          for name,x,y,w,h in rooms:
-              msp.add_lwpolyline([(x,y),(x+w,y),(x+w,y+h),(x,y+h),(x,y)],dxfattribs={"layer":"WALL"})
-              msp.add_text(name,height=.55,dxfattribs={"layer":"TEXT"}).set_placement((x+.3,y+h/2))
-
-          for rr in range(4):
-              yy=8+(rr+.5)*(30/4)
-              for cc in range(13):
-                  xx=1+(cc+.5)*(47/13)
-                  msp.add_circle((xx,yy),.16,dxfattribs={"layer":"LIGHT"})
-
-          counts={"Склад":6,"ТП":4,"Вентиляторная":2,"Бытовка":4,"Инструментальная":6,"Контора":8,"Комната отдыха":4}
-          for name,x,y,w,h in rooms:
-              n=counts[name]
-              cols=2 if n<=4 or n==8 else 3
-              rows=math.ceil(n/cols)
-              k=0
-              for r in range(rows):
-                  for col in range(cols):
-                      if k>=n: break
-                      X=x+(col+1)*w/(cols+1)
-                      Y=y+(r+1)*h/(rows+1)
-                      msp.add_line((X-.18,Y-.18),(X+.18,Y+.18),dxfattribs={"layer":"LIGHT"})
-                      msp.add_line((X-.18,Y+.18),(X+.18,Y-.18),dxfattribs={"layer":"LIGHT"})
-                      k+=1
-
-          msp.add_lwpolyline([(47.5,8.7),(48.5,8.7),(48.5,9.5),(47.5,9.5),(47.5,8.7)],dxfattribs={"layer":"PANEL"})
-          msp.add_text("ЩО",height=.35,dxfattribs={"layer":"TEXT"}).set_placement((47.65,8.92))
-          msp.add_lwpolyline([(47.5,9.8),(48.5,9.8),(48.5,10.6),(47.5,10.6),(47.5,9.8)],dxfattribs={"layer":"PANEL"})
-          msp.add_text("ЩОа",height=.35,dxfattribs={"layer":"TEXT"}).set_placement((47.65,10.02))
-
-          msp.add_text("Вариант 5. 56x40 м. Всего 86 светильников.",height=.7,dxfattribs={"layer":"TEXT"}).set_placement((0,42))
-          doc.saveas(out)
-
-          def fingerprint(path):
-              d=ezdxf.readfile(path)
-              items=[]
-              for e in d.modelspace():
-                  t=e.dxftype()
-                  x={"type":t,"layer":e.dxf.layer}
-                  if t=="LINE":
-                      x["start"]=[round(float(v),9) for v in e.dxf.start]
-                      x["end"]=[round(float(v),9) for v in e.dxf.end]
-                  elif t=="CIRCLE":
-                      x["center"]=[round(float(v),9) for v in e.dxf.center]
-                      x["radius"]=round(float(e.dxf.radius),9)
-                  elif t=="LWPOLYLINE":
-                      x["points"]=[[round(float(a),9),round(float(b),9),round(float(sw),9),round(float(ew),9),round(float(bl),9)] for a,b,sw,ew,bl in e.get_points("xyseb")]
-                      x["closed"]=bool(e.closed)
-                  elif t=="TEXT":
-                      x["text"]=e.dxf.text
-                      x["insert"]=[round(float(v),9) for v in e.dxf.insert]
-                      x["height"]=round(float(e.dxf.height),9)
-                  items.append(x)
-              blob=json.dumps(items,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()
-              return items, hashlib.sha256(blob).hexdigest()
-
-          items,fp=fingerprint(out)
+          d=ezdxf.readfile("input/952251_graphics_final.dxf")
+          items=[]
+          for e in d.modelspace():
+              t=e.dxftype()
+              x={"type":t,"layer":e.dxf.layer}
+              if t=="LINE":
+                  x["start"]=[round(float(v),9) for v in e.dxf.start]
+                  x["end"]=[round(float(v),9) for v in e.dxf.end]
+              elif t=="CIRCLE":
+                  x["center"]=[round(float(v),9) for v in e.dxf.center]
+                  x["radius"]=round(float(e.dxf.radius),9)
+              elif t=="LWPOLYLINE":
+                  x["points"]=[[round(float(a),9),round(float(b),9),round(float(sw),9),round(float(ew),9),round(float(bl),9)] for a,b,sw,ew,bl in e.get_points("xyseb")]
+                  x["closed"]=bool(e.closed)
+              elif t=="TEXT":
+                  x["text"]=e.dxf.text
+                  x["insert"]=[round(float(v),9) for v in e.dxf.insert]
+                  x["height"]=round(float(e.dxf.height),9)
+              items.append(x)
+          fp=hashlib.sha256(json.dumps(items,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()
           c=Counter(x["type"] for x in items)
           print("ENTITY_COUNT=",len(items))
           print("ENTITY_COUNTS=",dict(c))
