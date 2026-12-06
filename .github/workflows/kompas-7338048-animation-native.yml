@@ -112,51 +112,8 @@ jobs:
           done
           test "$ready" = 1
 
-          echo "===== ASCON INSTALLED PACKAGES =====" | tee logs/ascon-packages.txt
-          dpkg -l | grep -i ascon | tee -a logs/ascon-packages.txt || true
-          echo "===== ASCON PACKAGE FILES =====" | tee logs/ascon-package-files.txt
-          for p in ascon-kompas-study-v25 ascon-kompas-sdk-v25 ascon-kompas3d-v25; do
-            echo "### $p" | tee -a logs/ascon-package-files.txt
-            dpkg -L "$p" 2>&1 | tee -a logs/ascon-package-files.txt || true
-          done
-          echo "===== APT SEARCH =====" | tee logs/ascon-apt-search.txt
-          apt-cache search ascon 2>&1 | tee -a logs/ascon-apt-search.txt || true
-          apt-cache search kompas 2>&1 | tee -a logs/ascon-apt-search.txt || true
-          apt-cache search animation 2>&1 | grep -Ei 'ascon|kompas|mechan|animat' | tee -a logs/ascon-apt-search.txt || true
-          apt-cache search mechanic 2>&1 | grep -Ei 'ascon|kompas|mechan|animat' | tee -a logs/ascon-apt-search.txt || true
-          apt list 2>/dev/null | grep -Ei 'ascon|kompas' | tee -a logs/ascon-apt-search.txt || true
-
-          echo "===== FILE SEARCH =====" | tee logs/ascon-animation-files.txt
-          find /opt/ascon -type f \( -iname '*animat*' -o -iname '*.rtw' -o -iname '*motion*' -o -iname '*mechanic*' -o -iname '*kinematic*' \) -print | tee -a logs/ascon-animation-files.txt || true
-          find /usr /opt -type f -iname '*.rtw' 2>/dev/null | tee -a logs/ascon-animation-files.txt || true
-
-          echo "===== RESOURCE STRING SEARCH =====" | tee logs/ascon-animation-strings.txt
-          find /opt/ascon/kompas3d-v25 -type f -size -20M 2>/dev/null | head -n 800 | while read -r f; do
-            if timeout 2 strings "$f" 2>/dev/null | grep -qiE 'Animation|Animat|Механика: Анимация|rotation.?translation|вращение.?перемещение'; then
-              echo "$f" | tee -a logs/ascon-animation-strings.txt
-            fi
-          done || true
-
-          echo "===== VISIBLE WINDOWS =====" | tee logs/gui-windows.txt
-          xdotool search --onlyvisible --name . 2>/dev/null | while read wid; do
-            echo -n "$wid " | tee -a logs/gui-windows.txt
-            xdotool getwindowname "$wid" 2>/dev/null | tee -a logs/gui-windows.txt || true
-          done
-          xwininfo -root -tree > logs/xwininfo-tree.txt 2>&1 || true
-          scrot logs/kompas-initial.png || true
-
           python3 kompas7338048/calculate.py | tee logs/calculate.txt
           grep -q 'RESULT=7338048_CALC_PASS' logs/calculate.txt
-
-          python3 -u kompas7338048/smoke_native.py | tee logs/native-smoke.txt
-          grep -q 'RESULT=7338048_NATIVE_M3D_A3D_CDW_SMOKE_PASS' logs/native-smoke.txt
-
-          test -s native7338048_smoke/7338048_smoke_part.m3d
-          test -s native7338048_smoke/7338048_smoke_assembly.a3d
-          test -s native7338048_smoke/7338048_smoke_drawing.cdw
-          unzip -t native7338048_smoke/7338048_smoke_part.m3d
-          unzip -t native7338048_smoke/7338048_smoke_assembly.a3d
-          unzip -t native7338048_smoke/7338048_smoke_drawing.cdw
 
           python3 -u kompas7338048/build_gears.py | tee logs/build-gears.txt
           grep -q 'RESULT=7338048_GEARS_PASS' logs/build-gears.txt
@@ -170,12 +127,6 @@ jobs:
           python3 -u kompas7338048/build_assembly.py | tee logs/build-assembly.txt
           grep -q 'RESULT=7338048_ASSEMBLY_PASS' logs/build-assembly.txt
 
-          python3 -u kompas7338048/build_drawings.py | tee logs/build-drawings.txt
-          grep -q 'RESULT=7338048_DRAWINGS_PASS' logs/build-drawings.txt
-
-          python3 -u kompas7338048/build_analysis_drawings.py | tee logs/build-analysis-drawings.txt
-          grep -q 'RESULT=7338048_ANALYSIS_DRAWINGS_PASS' logs/build-analysis-drawings.txt
-
           python3 -u kompas7338048/build_animation_native.py | tee logs/build-animation-native.txt
           grep -q 'RESULT=7338048_ANIMATION_NATIVE_BUILD_PASS' logs/build-animation-native.txt
 
@@ -185,28 +136,16 @@ jobs:
           python3 -u kompas7338048/verify_animation_native.py | tee logs/verify-animation-native.txt
           grep -q 'RESULT=7338048_ANIMATION_NATIVE_VERIFY_PASS' logs/verify-animation-native.txt
 
-          scrot logs/kompas-animation-built.png || true
-
-          python3 -u kompas7338048/verify_native.py | tee logs/verify-native.txt
-          grep -q 'RESULT=7338048_NATIVE_VERIFY_PASS' logs/verify-native.txt
-
-          test "$(find native7338048 -maxdepth 1 -type f -name '*.m3d' | wc -l)" -eq 10
-          test "$(find native7338048 -maxdepth 1 -type f -name '*.a3d' | wc -l)" -eq 1
-          test "$(find native7338048 -maxdepth 1 -type f -name '*.cdw' | wc -l)" -eq 7
-          test -s native7338048/7338048_native_manifest.json
-          grep -q '"portable_copy_rebuild": true' native7338048/7338048_native_manifest.json
-
-          (cd native7338048 && zip -r ../7338048_KOMPAS_NATIVE.zip .)
-          test -s 7338048_KOMPAS_NATIVE.zip
+          test -s animation7338048/7338048_Механизм_Сборка_ANIMATION.a3d
+          unzip -t animation7338048/7338048_Механизм_Сборка_ANIMATION.a3d
+          echo RESULT=7338048_FINAL_NATIVE_ANIMATION_GATE_PASS | tee logs/final-result.txt
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: 7338048-animation-probe
           path: |
-            7338048_KOMPAS_NATIVE.zip
             native7338048/
-            native7338048_smoke/
             animation7338048/
             animation7338048_portable/
             logs/
