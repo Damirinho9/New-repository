@@ -197,6 +197,11 @@ APP_EXP_FUNC(bool) LoadKompasLibrary(ksapi::IApplication & app,
   g_app=&app;
   actions.AddRunCommandHandler(RunCommand);
   logline("LOAD");
+  const char * autorun = std::getenv("K733_AUTORUN");
+  if (autorun && std::string(autorun) == "1") {
+    logline("AUTORUN");
+    RunCommand(1u, static_cast<ksapi::ksRunCommandModeEnum>(0));
+  }
   return true;
 }
 
