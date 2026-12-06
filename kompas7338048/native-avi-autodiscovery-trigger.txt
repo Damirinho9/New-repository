@@ -1,1 +1,1 @@
-native-avi-autodiscovery-r1\n
+native-avi-kit-config-r2
