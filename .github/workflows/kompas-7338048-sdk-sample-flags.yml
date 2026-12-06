@@ -1,0 +1,51 @@
+name: KOMPAS 7338048 SDK sample build flags
+
+on:
+  push:
+    branches: [kompas-7338048-animation-native]
+    paths:
+      - 'kompas7338048/sdk-sample-flags-trigger.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract official KsAPI samples and build settings
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p logs sdkdeb samples
+          echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
+          echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get -o Acquire::Retries=8 update
+          cd sdkdeb
+          apt-get download ascon-kompas-sdk-v25
+          DEB=$(ls ascon-kompas-sdk-v25*.deb | head -1)
+          dpkg-deb -x "$DEB" root
+          cd ..
+          for z in sdkdeb/root/opt/ascon/kompas3d-v25/SDK/*/Samples.zip sdkdeb/root/opt/ascon/kompas3d-v25/SDK/Samples.zip; do
+            [ -f "$z" ] || continue
+            d=samples/$(echo "$z" | tr '/' '_' | sed 's/\.zip$//')
+            mkdir -p "$d"
+            unzip -q "$z" -d "$d"
+          done
+          find samples -type f | sort | tee logs/sample-files.txt
+          grep -RIna -E 'LoadKompasLibrary|UnloadKompasLibrary|AddRunCommandHandler|clang|libc\+\+|stdlib|CMAKE_CXX|g\+\+|c\+\+' samples             | tee logs/sample-hits.txt || true
+          : > logs/relevant-sources.txt
+          grep -RIl -E 'LoadKompasLibrary|clang|libc\+\+|stdlib' samples | head -100 | while read f; do
+            echo "===== $f =====" | tee -a logs/relevant-sources.txt
+            sed -n '1,320p' "$f" | tee -a logs/relevant-sources.txt
+          done
+          echo RESULT=7338048_SDK_SAMPLE_FLAGS_PASS | tee logs/result.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7338048-sdk-sample-flags
+          path: logs/
+          if-no-files-found: warn
