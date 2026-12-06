@@ -131,7 +131,11 @@ jobs:
           find /usr /opt -type f -iname '*.rtw' 2>/dev/null | tee -a logs/ascon-animation-files.txt || true
 
           echo "===== RESOURCE STRING SEARCH =====" | tee logs/ascon-animation-strings.txt
-          grep -RIl -a -E 'Animation|Animat|Анимац|Механика: Анимация|Менеджер библиотек|rotation.?translation|вращение.?перемещение' /opt/ascon/kompas3d-v25 2>/dev/null | tee -a logs/ascon-animation-strings.txt || true
+          find /opt/ascon/kompas3d-v25 -type f -size -20M 2>/dev/null | head -n 800 | while read -r f; do
+            if timeout 2 strings "$f" 2>/dev/null | grep -qiE 'Animation|Animat|Механика: Анимация|rotation.?translation|вращение.?перемещение'; then
+              echo "$f" | tee -a logs/ascon-animation-strings.txt
+            fi
+          done || true
 
           echo "===== VISIBLE WINDOWS =====" | tee logs/gui-windows.txt
           xdotool search --onlyvisible --name . 2>/dev/null | while read wid; do
