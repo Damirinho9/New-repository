@@ -1,0 +1,92 @@
+name: KOMPAS 7338048 native app smoke
+
+on:
+  push:
+    branches: [kompas-7338048-animation-native]
+    paths:
+      - 'kompas7338048/native-app-smoke-trigger.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install KOMPAS Study v25 SDK and build native KsAPI library
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p logs
+          echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
+          echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get -o Acquire::Retries=8 update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends             desktop-file-utils ascon-kompas-study-v25 ascon-kompas-sdk-v25 ascon-kompas3d-v25             g++ tigervnc-standalone-server openbox dbus-x11 xdotool libopengl0 libglu1-mesa
+          INC=/opt/ascon/kompas3d-v25/SDK/KsAPI/Include
+          mkdir -p kompas7338048/native_app
+          g++ -std=c++17 -O2 -fPIC -shared -fvisibility=hidden             -I"$INC"             kompas7338048/native_app/native_app_smoke.cpp             -o kompas7338048/native_app/lib7338048AnimationNative.so
+          file kompas7338048/native_app/lib7338048AnimationNative.so | tee logs/native-app-file.txt
+          nm -D --defined-only kompas7338048/native_app/lib7338048AnimationNative.so | tee logs/native-app-symbols.txt
+          grep -q 'LoadKompasLibrary' logs/native-app-symbols.txt
+          grep -q 'UnloadKompasLibrary' logs/native-app-symbols.txt
+      - name: Start KOMPAS and execute native library
+        shell: bash
+        run: |
+          set -euxo pipefail
+          BIN=/opt/ascon/kompas3d-v25/Bin
+          export HOME="$RUNNER_TEMP/home"
+          export XDG_CONFIG_HOME="$HOME/.config"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          export PYTHONPATH="$BIN"
+          export PYTHONIOENCODING=utf-8
+          export QT_QPA_PLATFORM=xcb
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export LD_LIBRARY_PATH="$BIN"
+          mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D Study/25"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          RES=$(find "$BIN" -type f -name QtResources.bin -print -quit || true)
+          [ -z "$RES" ] || cp -f "$RES" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D Study/25/QtResources.bin"
+          Xtigervnc :99 -geometry 1920x1080 -depth 24 -SecurityTypes None -localhost yes -rfbport 5999 >logs/xvnc.out 2>logs/xvnc.err &
+          XV=$!
+          sleep 3
+          export DISPLAY=:99
+          openbox >logs/openbox.out 2>logs/openbox.err &
+          OB=$!
+          sleep 2
+          dbus-run-session -- env HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" DISPLAY=:99 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 LD_LIBRARY_PATH="$BIN" "$BIN/kStudy" -automation >logs/study.out 2>logs/study.err &
+          sleep 3
+          KP=$(pgrep -x kStudy | head -1 || true)
+          test -n "$KP"
+          trap 'kill "$KP" "$OB" "$XV" 2>/dev/null || true' EXIT
+          for i in $(seq 1 35); do
+            LIC=$(xdotool search --onlyvisible --name 'ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ' 2>/dev/null | head -1 || true)
+            if [ -n "$LIC" ]; then
+              xdotool windowactivate "$LIC" || true
+              xdotool mousemove --window "$LIC" 420 630
+              xdotool click 1
+              sleep 4
+              break
+            fi
+            sleep 1
+          done
+          ready=0
+          for i in $(seq 1 60); do
+            if timeout 5 python3 -c 'import ksapi; a=ksapi.GetKompas(); assert a is not None; print(a.GetApplicationName(True),a.GetBuildNumber())' >>logs/api.txt 2>&1; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          python3 -u kompas7338048/native_app/load_native_app_smoke.py | tee logs/native-app-smoke.txt
+          grep -q 'RESULT=7338048_NATIVE_APP_SMOKE_PASS' logs/native-app-smoke.txt
+          cp /tmp/7338048_native_app_marker.txt logs/ || true
+          cp /tmp/7338048_native_app_command.txt logs/ || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7338048-native-app-smoke
+          path: |
+            kompas7338048/native_app/lib7338048AnimationNative.so
+            logs/
+          if-no-files-found: warn
