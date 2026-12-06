@@ -233,6 +233,7 @@ jobs:
           set_file_name() {
             local WID="$1"
             local VALUE="$2"
+            # Open dialog filename field.
             xdotool mousemove --sync 800 676
             xdotool click 1
             xdotool key ctrl+a
@@ -244,6 +245,39 @@ jobs:
           confirm_file_dialog() {
             local WID="$1"
             xdotool mousemove --sync 1208 740
+            xdotool click 1
+            sleep 7
+          }
+
+          choose_save_file_type() {
+            local WID="$1"
+            local LABEL="$2"
+            local SHOT="$3"
+            # Save-As dialog has two extra preview checkboxes; its format row is lower.
+            xdotool mousemove --sync 1140 740
+            xdotool click 1
+            sleep 1
+            xdotool type --delay 25 "$LABEL"
+            sleep 1
+            import -display :99 -window root "$SHOT" || true
+            xdotool key Return
+            sleep 2
+          }
+
+          set_save_file_name() {
+            local WID="$1"
+            local VALUE="$2"
+            xdotool mousemove --sync 800 707
+            xdotool click 1
+            xdotool key ctrl+a
+            printf '%s' "$VALUE" | xclip -selection clipboard
+            xdotool key ctrl+v
+            sleep 1
+          }
+
+          confirm_save_dialog() {
+            local WID="$1"
+            xdotool mousemove --sync 1210 740
             xdotool click 1
             sleep 7
           }
@@ -312,10 +346,10 @@ jobs:
           import -display :99 -window root evidence/07b_save_as_dialog.png || true
           test "$SAVE_WID" != "$MAIN"
 
-          choose_file_type "$SAVE_WID" "AutoCAD DWG" evidence/07c_save_autocad_dwg_selected.png
-          set_file_name "$SAVE_WID" "$OUT"
+          choose_save_file_type "$SAVE_WID" "AutoCAD DWG" evidence/07c_save_autocad_dwg_selected.png
+          set_save_file_name "$SAVE_WID" "$OUT"
           import -display :99 -window root evidence/07d_save_dwg_filename.png || true
-          confirm_file_dialog "$SAVE_WID"
+          confirm_save_dialog "$SAVE_WID"
 
           # Export settings may appear after Save. Accept defaults, waiting for the binary DWG.
           for n in 1 2 3 4; do
@@ -377,9 +411,9 @@ jobs:
           echo "RT_SAVE_WID=$RT_WID" | tee evidence/roundtrip-save-dialog.txt
           xdotool getwindowname "$RT_WID" 2>/dev/null | tee -a evidence/roundtrip-save-dialog.txt || true
           test "$RT_WID" != "$MAIN"
-          choose_file_type "$RT_WID" "AutoCAD DXF" evidence/11b_roundtrip_autocad_dxf_selected.png
-          set_file_name "$RT_WID" "$RT"
-          confirm_file_dialog "$RT_WID"
+          choose_save_file_type "$RT_WID" "AutoCAD DXF" evidence/11b_roundtrip_autocad_dxf_selected.png
+          set_save_file_name "$RT_WID" "$RT"
+          confirm_save_dialog "$RT_WID"
 
           for n in 1 2 3 4; do
             [ -s "$RT" ] && break
