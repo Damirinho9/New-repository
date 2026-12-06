@@ -1,1 +1,1 @@
-official-full-package-animat-check-2026-12-06-r1
+full-package-deps-fast-r2
