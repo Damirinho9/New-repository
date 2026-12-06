@@ -133,7 +133,7 @@ jobs:
           grep -q 'RESULT=7338048_TRANSMISSION_DOCS_PROBE_PASS' logs/probe-transmission-docs.txt
 
           timeout 120 python3 -u kompas7338048/build_animation_mates.py | tee logs/build-animation-mates.txt
-          grep -q 'RESULT=7338048_NATIVE_RR_MATES_PASS' logs/build-animation-mates.txt
+          grep -q 'RESULT=7338048_NATIVE_TRANSMISSION_MATES_PASS' logs/build-animation-mates.txt
           test -s animation7338048/7338048_Механизм_Сборка_ANIMATION.a3d
 
       - uses: actions/upload-artifact@v4
