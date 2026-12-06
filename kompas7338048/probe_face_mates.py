@@ -1,5 +1,5 @@
 from __future__ import annotations
-import pathlib, shutil, time, json, os
+import pathlib, shutil, time, json, os, math
 import ksapi
 from constants import constants as c
 from constants3d import constants as c3d
@@ -20,6 +20,29 @@ for _ in range(60):
 req(app,"KOMPAS API")
 docs=req(app.GetDocuments(),"docs")
 
+def as_face(obj):
+    try:
+        if obj.GetModelObjectType() != c3d.o3d_face:
+            return None
+    except Exception:
+        return None
+    # Python wrapper may expose FindObjectsByPoint results as generic IModelObject.
+    # Use the official QueryInterface id for ksObjectFace (11281).
+    for fn in (
+        lambda: ksapi.IFace(obj),
+        lambda: ksapi.IFace(obj.reference, app),
+        lambda: ksapi.IFace(obj.QueryInterface(getattr(c,"ksObjectFace",11281))),
+    ):
+        try:
+            f=fn()
+            if f is not None:
+                # Force a face-specific call to confirm the cast.
+                f.IsCylinder()
+                return f
+        except Exception:
+            pass
+    return None
+
 def desc(obj):
     rec={"type":type(obj).__name__}
     for m in ("GetName","GetModelObjectType"):
@@ -30,10 +53,13 @@ def desc(obj):
         rec["part_file"]=os.path.basename(part.GetFileName())
         rec["part_name"]=part.GetName()
     except Exception: pass
-    try:
-        f=ksapi.IFace(obj)
-        rec.update({"face":True,"cylinder":bool(f.IsCylinder()),"radius":float(f.GetRadius()),"area":float(f.GetArea())})
-    except Exception:
+    f=as_face(obj)
+    if f is not None:
+        try:
+            rec.update({"face":True,"cylinder":bool(f.IsCylinder()),"radius":float(f.GetRadius()),"area":float(f.GetArea())})
+        except Exception as e:
+            rec.update({"face":True,"face_error":repr(e)})
+    else:
         rec["face"]=False
     return rec
 
@@ -46,9 +72,11 @@ parts=top.GetParts()
 shaft1=parts.GetPart(0); gear2=parts.GetPart(1); wheel4=parts.GetPart(3); shaft5=parts.GetPart(4)
 
 # Probe points on the coincident cylindrical surfaces, away from end edges.
+q=10.0/math.sqrt(2.0)
 points={
-    "pair1":(10.0,0.0,5.0),
-    "pair4":(96.0,0.0,5.0),
+    # Off coordinate planes and away from end edges.
+    "pair1":(q,q,8.0),
+    "pair4":(86.0+q,q,4.0),
 }
 found={}
 for key,pt in points.items():
@@ -58,7 +86,7 @@ for key,pt in points.items():
     for obj in arr:
         d=desc(obj); recs.append(d)
         if d.get("face") and d.get("cylinder"):
-            objs.append((obj,d))
+            objs.append((as_face(obj),d))
     print("POINT_OBJECTS",key,pt,json.dumps(recs,ensure_ascii=False),flush=True)
     found[key]=objs
 
