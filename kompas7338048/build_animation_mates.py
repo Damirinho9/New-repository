@@ -69,7 +69,7 @@ pinion10=parts.GetPart(9)
 mates=req(d3.GetMateConstraints(),"mates")
 print("MATES_INITIAL",mates.GetCount(),flush=True)
 
-def add_rr(name,p1,p2,z1,z2,dir1=True,dir2=False):
+def add_rr(name,p1,p2,z1,z2,axis1,axis2,dir1=True,dir2=False):
     raw=req(mates.Add(c3d.mc_Transmission),f"add {name}")
     tr=req(ksapi.IMate3DTransmission(raw),f"cast {name}")
     tr.SetName(name)
@@ -77,8 +77,8 @@ def add_rr(name,p1,p2,z1,z2,dir1=True,dir2=False):
     tr.SetBaseObject2(p2)
     tr.SetMotionType1(c3d.ksMMotionRotation)
     tr.SetMotionType2(c3d.ksMMotionRotation)
-    tr.SetRotationAxis1(req(p1.GetDefaultObject(c3d.o3d_axisOZ),f"{name} axis1"))
-    tr.SetRotationAxis2(req(p2.GetDefaultObject(c3d.o3d_axisOZ),f"{name} axis2"))
+    tr.SetRotationAxis1(req(axis1,f"{name} axis1"))
+    tr.SetRotationAxis2(req(axis2,f"{name} axis2"))
     req(tr.SetScale(float(z1),float(z2)),f"{name} scale")
     tr.SetDirection1(bool(dir1))
     tr.SetDirection2(bool(dir2))
@@ -90,10 +90,14 @@ def add_rr(name,p1,p2,z1,z2,dir1=True,dir2=False):
           "dir",tr.GetDirection1(),tr.GetDirection2(),flush=True)
     return tr
 
-m1=add_rr("TMM_Первая_ступень_18_25",gear2,wheel4,18,25,True,False)
-m2=add_rr("TMM_Вторая_ступень_59_27",pinion10,wheel3,59,27,True,False)
+m1=add_rr("TMM_Первая_ступень_18_25",gear2,wheel4,18,25,
+          shaft1.GetDefaultObject(c3d.o3d_axisOZ),
+          shaft5.GetDefaultObject(c3d.o3d_axisOZ),True,False)
+m2=add_rr("TMM_Вторая_ступень_59_27",pinion10,wheel3,59,27,
+          shaft5.GetDefaultObject(c3d.o3d_axisOZ),
+          shaft1.GetDefaultObject(c3d.o3d_axisOZ),True,False)
 
-def add_rl(name,rot_part,lin_part,radius_mm,dir1=True,dir2=False):
+def add_rl(name,rot_part,lin_part,radius_mm,rot_axis,dir1=True,dir2=False):
     raw=req(mates.Add(c3d.mc_Transmission),f"add {name}")
     tr=req(ksapi.IMate3DTransmission(raw),f"cast {name}")
     tr.SetName(name)
@@ -101,7 +105,7 @@ def add_rl(name,rot_part,lin_part,radius_mm,dir1=True,dir2=False):
     tr.SetBaseObject2(lin_part)
     tr.SetMotionType1(c3d.ksMMotionRotation)
     tr.SetMotionType2(c3d.ksMMotionLinear)
-    tr.SetRotationAxis1(req(rot_part.GetDefaultObject(c3d.o3d_axisOZ),f"{name} axis1"))
+    tr.SetRotationAxis1(req(rot_axis,f"{name} axis1"))
     tr.SetTrajectory2(req(guide7.GetDefaultObject(c3d.o3d_axisOX),f"{name} trajectory2"))
     # KOMPAS v25 help: rotation-linear ratio 1:R means one revolution
     # produces 2*pi*R mm of linear travel.
@@ -116,7 +120,8 @@ def add_rl(name,rot_part,lin_part,radius_mm,dir1=True,dir2=False):
           "dir",tr.GetDirection1(),tr.GetDirection2(),flush=True)
     return tr
 
-m3=add_rl("TMM_Рейка_R50",gear2,rack6,50.0,True,False)
+m3=add_rl("TMM_Рейка_R50",gear2,rack6,50.0,
+          shaft1.GetDefaultObject(c3d.o3d_axisOZ),True,False)
 req(mates.GetCount()>=3,f"mate count after create {mates.GetCount()}")
 req(top.RebuildModel(True),"assembly rebuild with RR mates")
 req(doc.SaveAs(str(work_assy)),"save animation assembly")
