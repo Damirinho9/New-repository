@@ -15,7 +15,7 @@ png = os.path.join(out_dir, "950920_Схема_исправлено.png")
 with open(payload_path, "rt", encoding="utf-8") as f:
     geom = json.loads(gzip.decompress(base64.b64decode(f.read().strip())).decode("utf-8"))
 
-print("REVISION3_CT_UGO_FIX", "SOURCE_SAMPLE_STYLE", flush=True)
+print("REVISION4_CT_UGO_FIX", "STO_110_9_STYLE", flush=True)
 print("GEOMETRY_COUNTS", {k: len(v) for k, v in geom.items()}, flush=True)
 
 app = ksapi.GetKompas()
@@ -94,10 +94,10 @@ for x1, y1, x2, y2, sty in geom["lines"]:
 
 created_circles = []
 
-# The previous reconstruction represented current transformers as three
-# tangent circles. That is not the UGO used in the supplied RGR example.
-# Remove those placeholders and draw a compact three-phase CT set with
-# winding loops, following the graphical convention in the source sample.
+# Current transformers: reproduce the UGO shown directly on STO scheme 110-9.
+# On a vertical one-line conductor the CT is two compact side loops.
+# In the sectional-breaker circuit the same symbol is rotated by 90 degrees
+# and appears as two loops below the horizontal conductor.
 ct_raw = []
 for xc, yc, r in geom["circles"]:
     if abs(r - 1.65) < 0.05:
@@ -114,41 +114,41 @@ def add_seg(x1, y1, x2, y2):
     q.Update()
     created_lines.append(q)
 
-def coil_polyline(points):
+def poly(points):
     for a, b in zip(points, points[1:]):
         add_seg(a[0], a[1], b[0], b[1])
 
 def add_vertical_ct(cx, cy):
-    # Three phase conductors, each with three secondary-winding loops.
-    # Overall height ~= 20 mm to fit the existing equipment spacing.
-    for px in (cx - 3.8, cx, cx + 3.8):
-        add_seg(px, cy - 10.0, px, cy + 10.0)
-        for dy in (-6.0, 0.0, 6.0):
-            yy = cy + dy
-            coil_polyline([
-                (px, yy - 2.1),
-                (px - 1.7, yy - 1.5),
-                (px - 2.6, yy),
-                (px - 1.7, yy + 1.5),
-                (px, yy + 2.1),
-            ])
+    # Exact visual convention of scheme 110-9: two C-shaped loops
+    # on the left side of the vertical conductor.
+    for dy in (-2.0, 2.0):
+        yy = cy + dy
+        poly([
+            (cx, yy - 1.8),
+            (cx - 1.5, yy - 1.8),
+            (cx - 2.5, yy - 0.9),
+            (cx - 2.5, yy + 0.9),
+            (cx - 1.5, yy + 1.8),
+            (cx, yy + 1.8),
+        ])
 
 def add_horizontal_ct(cx, cy):
-    # Same UGO rotated by 90 degrees for the sectional-breaker circuit.
-    for py in (cy - 3.8, cy, cy + 3.8):
-        add_seg(cx - 10.0, py, cx + 10.0, py)
-        for dx in (-6.0, 0.0, 6.0):
-            xx = cx + dx
-            coil_polyline([
-                (xx - 2.1, py),
-                (xx - 1.5, py + 1.7),
-                (xx, py + 2.6),
-                (xx + 1.5, py + 1.7),
-                (xx + 2.1, py),
-            ])
+    # Same STO UGO rotated 90 degrees: two U-shaped loops
+    # below the horizontal conductor.
+    for dx in (-2.0, 2.0):
+        xx = cx + dx
+        poly([
+            (xx - 1.8, cy),
+            (xx - 1.8, cy - 1.5),
+            (xx - 0.9, cy - 2.5),
+            (xx + 0.9, cy - 2.5),
+            (xx + 1.8, cy - 1.5),
+            (xx + 1.8, cy),
+        ])
 
-# Base CT placeholders come in groups of three circles with the same x and
-# y spacing 3 mm. Their centres are 1.7 mm left of the actual conductor.
+# Legacy CT placeholders in the source geometry are groups of three
+# 1.65 mm circles at one x coordinate. Their x is 1.7 mm left of
+# the actual conductor. Collapse each group into one STO 110-9 CT UGO.
 by_x = {}
 for x, y in ct_raw:
     by_x.setdefault(round(x, 3), []).append(y)
@@ -168,11 +168,10 @@ for x, ys in sorted(by_x.items()):
 for cx, cy in ct_centres:
     add_vertical_ct(cx, cy)
 
-# STO 56947007-29.240.30.047-2010, scheme 110-9, item 15 requires CTs
-# in every connection and in the sectional-breaker circuit.
+# Sectional-breaker CTs required by the STO scheme 110-9 drawing.
 add_horizontal_ct(463.0, 448.0)  # QCB1, 110 kV
 add_horizontal_ct(463.0, 215.0)  # QCB2, 6.3 kV
-print("CT_UGO_REBUILT", "base_sets", len(ct_centres), "section_sets", 2, flush=True)
+print("CT_UGO_STO_110_9", "base_sets", len(ct_centres), "section_sets", 2, flush=True)
 
 text_failures = []
 for x, y, txt, h, align, angle in geom["texts"]:
