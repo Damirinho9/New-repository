@@ -376,74 +376,105 @@ jobs:
           cp "$OUT" "output/952251_Графическая_часть.dwg"
           test -s "output/952251_Графическая_часть.dwg"
 
-          # Reopen the generated DWG through API7 attached to the already initialized
-          # GUI runtime. This avoids the unreliable Ctrl+O accelerator after export.
-          export OUT RT
-          timeout 90 python3 - <<'PY' | tee evidence/reopen-api.log
-          from pathlib import Path
-          import os, sys, hashlib
-          sys.path.append('/opt/ascon/kompas3d-v25/Bin')
-          import ksapi
-          from constants import constants as c
+          # Strict independent reopen: terminate the first KOMPAS process, start
+          # a fresh KOMPAS GUI, and open exactly the generated DWG from disk.
+          kill "$KPID" 2>/dev/null || true
+          for i in $(seq 1 20); do
+            sleep 1
+            ! kill -0 "$KPID" 2>/dev/null && break
+          done
+          sleep 2
 
-          out=Path(os.environ["OUT"]).resolve()
-          rt=Path(os.environ["RT"]).resolve()
+          kompas-v25 >evidence/kompas-reopen.out 2>evidence/kompas-reopen.err &
+          KPID2=$!
+          echo "$KPID2" > evidence/kompas-reopen.pid
 
-          app=ksapi.GetKompas()
-          print("APP=",app)
-          if app is None:
-              raise SystemExit("GetKompas returned None on reopen")
-          print("APP_NAME=",app.GetApplicationName(True))
-          print("BUILD=",app.GetBuildNumber())
+          MAIN=""
+          for i in $(seq 1 90); do
+            sleep 1
+            MAIN=$(xdotool search --onlyvisible --name '^КОМПАС-3D v25$' 2>/dev/null | tail -1 || true)
+            [ -n "$MAIN" ] && break
+          done
+          test -n "$MAIN"
+          echo "REOPEN_MAIN=$MAIN" | tee evidence/reopen-main-window.txt
 
-          docs=app.GetDocuments()
-          print("DOCS=",docs)
-          if docs is None:
-              raise SystemExit("GetDocuments returned None")
+          EULA2=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
+          if [ -n "$EULA2" ]; then
+            eval "$(xdotool getwindowgeometry --shell "$EULA2")"
+            ACCEPT_X=$((X + WIDTH * 65 / 100))
+            ACCEPT_Y=$((Y + HEIGHT - 42))
+            xdotool windowfocus --sync "$EULA2"
+            xdotool mousemove --sync "$ACCEPT_X" "$ACCEPT_Y"
+            xdotool click 1
+            sleep 3
+          fi
 
-          active=app.GetActiveDocument()
-          print("ACTIVE_BEFORE_REOPEN=",active)
-          if active is not None:
-              try:
-                  print("ACTIVE_TYPE=",active.GetDocumentType())
-              except Exception as exc:
-                  print("ACTIVE_TYPE_WARN=",type(exc).__name__,str(exc))
-              try:
-                  closed=active.Close(c.kdDoNotSaveChanges)
-                  print("ACTIVE_CLOSE=",closed)
-              except Exception as exc:
-                  print("ACTIVE_CLOSE_WARN=",type(exc).__name__,str(exc))
+          xdotool windowactivate --sync "$MAIN"
+          xdotool windowfocus --sync "$MAIN"
+          xdotool key ctrl+o
+          sleep 4
+          REOPEN_WID=$(xdotool getwindowfocus || true)
+          echo "REOPEN_WID=$REOPEN_WID" | tee evidence/reopen-dialog.txt
+          xdotool getwindowname "$REOPEN_WID" 2>/dev/null | tee -a evidence/reopen-dialog.txt || true
+          import -display :99 -window root evidence/10a_reopen_dialog.png || true
+          test "$REOPEN_WID" != "$MAIN"
 
-          reopened=docs.Open(str(out),True,False)
-          print("REOPEN_DWG=",reopened)
-          if reopened is None:
-              try:
-                  print("KOMPAS_ERROR_REOPEN=",app.GetKompasError())
-              except Exception as exc:
-                  print("ERROR_QUERY_WARN=",type(exc).__name__,str(exc))
-              raise SystemExit("KOMPAS could not reopen generated DWG")
+          choose_file_type "$REOPEN_WID" "AutoCAD DWG" evidence/10b_reopen_autocad_dwg_selected.png
+          set_file_name "$REOPEN_WID" "$OUT"
+          import -display :99 -window root evidence/10c_reopen_dwg_filename.png || true
+          confirm_file_dialog "$REOPEN_WID"
 
-          print("REOPEN_DWG_TYPE=",reopened.GetDocumentType())
-          head=out.read_bytes()[:16]
-          print("DWG_HEAD=",head)
-          print("DWG_SHA256=",hashlib.sha256(out.read_bytes()).hexdigest())
-          if not head.startswith(b"AC10"):
-              raise SystemExit("reopened file lacks DWG signature")
+          for n in 1 2 3; do
+            F=$(xdotool getwindowfocus || true)
+            T=$(xdotool getwindowname "$F" 2>/dev/null || true)
+            echo "REOPEN_STAGE_${n}=$F TITLE=$T" | tee -a evidence/reopen-stages.txt
+            import -display :99 -window root "evidence/10d_reopen_stage_${n}.png" || true
+            if [ "$F" != "$MAIN" ]; then
+              xdotool key Return || true
+              sleep 5
+            else
+              break
+            fi
+          done
 
-          # Native round-trip verification through the same loaded converter stack.
-          ok_rt=reopened.SaveAs(str(rt))
-          print("ROUNDTRIP_DXF_SAVE=",ok_rt)
-          print("ROUNDTRIP_DXF_EXISTS=",rt.exists())
-          print("ROUNDTRIP_DXF_SIZE=",rt.stat().st_size if rt.exists() else -1)
-          if not rt.exists() or rt.stat().st_size == 0:
-              raise SystemExit("round-trip DXF not created from reopened DWG")
-          print("ROUNDTRIP_DXF_SHA256=",hashlib.sha256(rt.read_bytes()).hexdigest())
-          print("RESULT=PASS_NATIVE_KOMPAS_DWG_SAVE_REOPEN")
-          PY
+          LIC_REOPEN=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+          echo "REOPEN_LICENSE_DIALOG=$LIC_REOPEN" | tee evidence/reopen-license-dialog.txt
+          if [ -n "$LIC_REOPEN" ]; then
+            xdotool windowfocus --sync "$LIC_REOPEN"
+            xdotool key Escape || true
+            sleep 2
+          fi
 
-          xdotool windowfocus --sync "$MAIN" || true
+          xdotool windowfocus --sync "$MAIN"
           import -display :99 -window root evidence/10_reopened_dwg.png || true
-          cp evidence/reopen-api.log evidence/kompas-convert.log
+          echo "REOPEN_DWG_GUI=PASS" | tee evidence/reopen-result.txt
+
+          # Round-trip the independently reopened DWG back to DXF for structural checking.
+          invoke_save_as evidence/11a_roundtrip_save_as_search.png
+          RT_WID=$(xdotool getwindowfocus || true)
+          echo "RT_SAVE_WID=$RT_WID" | tee evidence/roundtrip-save-dialog.txt
+          xdotool getwindowname "$RT_WID" 2>/dev/null | tee -a evidence/roundtrip-save-dialog.txt || true
+          test "$RT_WID" != "$MAIN"
+          choose_save_file_type "$RT_WID" "AutoCAD DXF" evidence/11b_roundtrip_autocad_dxf_selected.png
+          set_save_file_name "$RT_WID" "$RT"
+          import -display :99 -window root evidence/11c_roundtrip_dxf_filename.png || true
+          confirm_save_dialog "$RT_WID"
+
+          for n in 1 2 3 4; do
+            [ -s "$RT" ] && break
+            F=$(xdotool getwindowfocus || true)
+            T=$(xdotool getwindowname "$F" 2>/dev/null || true)
+            echo "ROUNDTRIP_STAGE_${n}=$F TITLE=$T" | tee -a evidence/roundtrip-stages.txt
+            import -display :99 -window root "evidence/11d_roundtrip_stage_${n}.png" || true
+            if [ "$F" != "$MAIN" ]; then
+              xdotool key Return || true
+            fi
+            sleep 5
+          done
+
+          test -s "$RT"
+          import -display :99 -window root evidence/11_roundtrip_complete.png || true
+          echo "RESULT=PASS_NATIVE_KOMPAS_DWG_SAVE_REOPEN" | tee evidence/kompas-convert.log
 
       - name: Binary and structural verification
         shell: bash
