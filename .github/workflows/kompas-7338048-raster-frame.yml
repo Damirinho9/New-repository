@@ -1,0 +1,155 @@
+name: KOMPAS 7338048 native raster frame probe
+
+on:
+  push:
+    branches: [kompas-7338048-animation-native]
+    paths:
+      - 'kompas7338048/raster-run-trigger.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install KOMPAS Study v25 + SDK
+        shell: bash
+        run: |
+          set -euxo pipefail
+          MIRROR=""
+          for m in "https://mirror.math.princeton.edu/pub/ubuntu" "https://mirrors.edge.kernel.org/ubuntu" "https://ftp.osuosl.org/pub/ubuntu" "https://archive.ubuntu.com/ubuntu"; do
+            if curl -LfsS --connect-timeout 5 --max-time 12 "$m/dists/noble/InRelease" -o /tmp/inrelease; then
+              MIRROR="$m"
+              break
+            fi
+          done
+          test -n "$MIRROR"
+          sudo tee /etc/apt/sources.list.d/ubuntu.sources >/dev/null <<EOF
+          Types: deb
+          URIs: $MIRROR
+          Suites: noble noble-updates noble-backports noble-security
+          Components: main restricted universe multiverse
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+          sudo rm -f /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/ascon*.list || true
+          sudo apt-get clean
+          sudo apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
+          sudo apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends wget curl ca-certificates gnupg desktop-file-utils dbus dbus-x11 procps iproute2 file unzip tigervnc-standalone-server openbox xdotool x11-utils x11-apps libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0 libxcb-cursor0 libxcb-ewmh2 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-util1 libxcb-xinerama0 libxkbcommon-x11-0 libxcb-composite0 libxcb-shape0 libxv1 libopengl0 libglu1-mesa scrot binutils
+          echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
+          echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends ascon-kompas-study-v25 ascon-kompas-sdk-v25 ascon-kompas3d-v25
+          BIN=/opt/ascon/kompas3d-v25/Bin
+          test -x "$BIN/kStudy"
+          test -f "$BIN/ksapi.py"
+          test -f "$BIN/constants.py"
+          test -f "$BIN/constants3d.py"
+          ldd "$BIN/kStudy" | tee /tmp/kstudy-ldd.txt
+          ! grep -q 'not found' /tmp/kstudy-ldd.txt
+
+      - name: Start KOMPAS, pass smoke gate and build 7338048 native CAD
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p logs native7338048_smoke native7338048 "$RUNNER_TEMP/xdg" "$RUNNER_TEMP/home"
+          chmod 700 "$RUNNER_TEMP/xdg"
+          BIN=/opt/ascon/kompas3d-v25/Bin
+          export HOME="$RUNNER_TEMP/home"
+          export XDG_CONFIG_HOME="$HOME/.config"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          export PYTHONPATH="$BIN"
+          export PYTHONIOENCODING=utf-8
+          export QT_QPA_PLATFORM=xcb
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export LD_LIBRARY_PATH="$BIN"
+          unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy || true
+
+          mkdir -p "$XDG_CONFIG_HOME/ascon/KOMPAS-3D Study/25" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D/25"
+          RES=$(find "$BIN" -type f -name QtResources.bin -print -quit || true)
+          if [ -n "$RES" ]; then
+            cp -f "$RES" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D Study/25/QtResources.bin" || true
+            cp -f "$RES" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D/25/QtResources.bin" || true
+          fi
+
+          Xtigervnc :99 -geometry 1920x1080 -depth 24 -SecurityTypes None -localhost yes -rfbport 5999 >logs/xvnc.out 2>logs/xvnc.err &
+          XV=$!
+          sleep 3
+          export DISPLAY=:99
+          openbox >logs/openbox.out 2>logs/openbox.err &
+          OB=$!
+          sleep 2
+          dbus-run-session -- env HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" DISPLAY=:99 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 LD_LIBRARY_PATH="$BIN" "$BIN/kStudy" -automation >logs/study.out 2>logs/study.err &
+          sleep 3
+          KP=$(pgrep -x kStudy | head -1 || true)
+          test -n "$KP"
+          trap 'kill "$KP" "$OB" "$XV" 2>/dev/null || true' EXIT
+
+          LIC=""
+          for i in $(seq 1 35); do
+            LIC=$(xdotool search --onlyvisible --name 'ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ' 2>/dev/null | head -1 || true)
+            [ -n "$LIC" ] && break
+            sleep 1
+          done
+          if [ -n "$LIC" ]; then
+            xdotool windowactivate "$LIC" 2>/dev/null || true
+            xdotool mousemove --window "$LIC" 420 630
+            xdotool click 1
+            sleep 4
+          fi
+
+          ready=0
+          for i in $(seq 1 60); do
+            if timeout 5 python3 -c 'import ksapi; a=ksapi.GetKompas(); assert a is not None; print(a.GetApplicationName(True), a.GetBuildNumber())' >>logs/api-probe.txt 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = 1
+
+          python3 kompas7338048/calculate.py | tee logs/calculate.txt
+          grep -q 'RESULT=7338048_CALC_PASS' logs/calculate.txt
+
+          python3 -u kompas7338048/build_gears.py | tee logs/build-gears.txt
+          grep -q 'RESULT=7338048_GEARS_PASS' logs/build-gears.txt
+
+          python3 -u kompas7338048/build_rack.py | tee logs/build-rack.txt
+          grep -q 'RESULT=7338048_RACK_PASS' logs/build-rack.txt
+
+          python3 -u kompas7338048/build_parts.py | tee logs/build-parts.txt
+          grep -q 'RESULT=7338048_PARTS_PASS' logs/build-parts.txt
+
+          python3 -u kompas7338048/build_assembly.py | tee logs/build-assembly.txt
+          grep -q 'RESULT=7338048_ASSEMBLY_PASS' logs/build-assembly.txt
+
+          python3 -u kompas7338048/build_animation_native.py | tee logs/build-animation-native.txt
+          grep -q 'RESULT=7338048_ANIMATION_NATIVE_BUILD_PASS' logs/build-animation-native.txt
+
+          python3 -u kompas7338048/validate_motion_states_native.py | tee logs/validate-motion-states-native.txt
+          grep -q 'RESULT=7338048_NATIVE_6_STATE_NUMERIC_PASS' logs/validate-motion-states-native.txt
+
+          python3 -u kompas7338048/verify_animation_native.py | tee logs/verify-animation-native.txt
+          grep -q 'RESULT=7338048_ANIMATION_NATIVE_VERIFY_PASS' logs/verify-animation-native.txt
+
+          python3 -u kompas7338048/probe_kompas_raster_frame.py | tee logs/probe-raster-frame.txt
+          grep -q 'RESULT=7338048_KOMPAS_RASTER_FRAME_PASS' logs/probe-raster-frame.txt
+          test -s video7338048_probe/frame000.bmp
+
+          test -s animation7338048/7338048_Механизм_Сборка_ANIMATION.a3d
+          unzip -t animation7338048/7338048_Механизм_Сборка_ANIMATION.a3d
+          echo RESULT=7338048_FINAL_NATIVE_ANIMATION_GATE_PASS | tee logs/final-result.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7338048-raster-frame-probe
+          path: |
+            animation7338048/
+            video7338048_probe/
+            logs/
+          if-no-files-found: warn
