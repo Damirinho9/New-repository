@@ -11,7 +11,7 @@ static void write_marker(const char * text) {
     f.flush();
 }
 
-void RunCommand(unsigned int commandId, ksapi::RunCommandMode mode) {
+void RunCommand(unsigned int commandId, ksapi::ksRunCommandModeEnum mode) {
     write_marker("RUN_COMMAND");
     std::ofstream f("/tmp/7338048_native_app_command.txt");
     f << "command=" << commandId << "\n";
