@@ -27,7 +27,7 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends             desktop-file-utils ascon-kompas-study-v25 ascon-kompas-sdk-v25 ascon-kompas3d-v25             g++ tigervnc-standalone-server openbox dbus-x11 xdotool libopengl0 libglu1-mesa
           INC=/opt/ascon/kompas3d-v25/SDK/KsAPI/Include
           mkdir -p kompas7338048/native_app
-          g++ -std=c++20 -O2 -fPIC -shared -fvisibility=hidden             -I"$INC"             kompas7338048/native_app/native_app_smoke.cpp             -o kompas7338048/native_app/lib7338048AnimationNative.so
+          g++ -std=c++20 -D__cdecl= -O2 -fPIC -shared -fvisibility=hidden             -I"$INC"             kompas7338048/native_app/native_app_smoke.cpp             -o kompas7338048/native_app/lib7338048AnimationNative.so
           file kompas7338048/native_app/lib7338048AnimationNative.so | tee logs/native-app-file.txt
           nm -D --defined-only kompas7338048/native_app/lib7338048AnimationNative.so | tee logs/native-app-symbols.txt
           grep -q 'LoadKompasLibrary' logs/native-app-symbols.txt
