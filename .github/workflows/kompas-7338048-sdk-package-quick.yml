@@ -1,0 +1,50 @@
+name: KOMPAS 7338048 SDK package quick inspect
+
+on:
+  push:
+    branches: [kompas-7338048-animation-native]
+    paths:
+      - 'kompas7338048/sdk-package-quick-trigger.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and inspect official SDK package without installing Study
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p logs deb root
+          echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
+          echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get -o Acquire::Retries=8 update
+          cd deb
+          apt-get download ascon-kompas-sdk-v25
+          dpkg-deb -x ascon-kompas-sdk-v25_*.deb ../root
+          cd ..
+          find root -type f -print | sort | tee logs/files.txt
+          find root -type f \( -iname '*.h' -o -iname '*.hpp' -o -iname '*.cpp' -o -iname '*.cxx' -o -iname 'CMakeLists.txt' -o -iname '*.cmake' -o -iname '*.so' \) -print | sort | tee logs/build-files.txt
+          grep -RIna --include='*.h' --include='*.hpp' --include='*.cpp' --include='*.cxx' --include='CMakeLists.txt' --include='*.cmake'             -E 'LoadKompasLibrary|UnloadKompasLibrary|APP_EXP_FUNC|KompasLibraryActions|KsAPI.h' root 2>/dev/null             | head -n 3000 | tee logs/hits.txt || true
+          while IFS= read -r f; do
+            case "$f" in
+              *CMakeLists.txt|*.cmake|*.cpp|*.cxx)
+                if grep -qE 'LoadKompasLibrary|APP_EXP_FUNC|KsAPI.h|KompasLibraryActions' "$f" 2>/dev/null; then
+                  echo "===== $f =====" | tee -a logs/relevant-sources.txt
+                  sed -n '1,320p' "$f" | tee -a logs/relevant-sources.txt
+                fi
+              ;;
+            esac
+          done < logs/build-files.txt
+          echo RESULT=7338048_SDK_PACKAGE_QUICK_PASS | tee logs/result.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7338048-sdk-package-quick
+          path: logs/
+          if-no-files-found: warn
