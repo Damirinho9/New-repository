@@ -1,0 +1,41 @@
+name: KOMPAS 7338048 native app compile quick
+
+on:
+  push:
+    branches: [kompas-7338048-animation-native]
+    paths:
+      - 'kompas7338048/native-app-compile-trigger.txt'
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile native KOMPAS library with official SDK headers
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p logs deb root
+          echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
+          echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get -o Acquire::Retries=8 update
+          cd deb && apt-get download ascon-kompas-sdk-v25 && dpkg-deb -x ascon-kompas-sdk-v25_*.deb ../root && cd ..
+          INC="$PWD/root/opt/ascon/kompas3d-v25/SDK/KsAPI/Include"
+          g++ -std=c++20 -O2 -fPIC -shared -fvisibility=hidden -I"$INC"             kompas7338048/native_app/native_app_smoke.cpp             -o kompas7338048/native_app/lib7338048AnimationNative.so
+          file kompas7338048/native_app/lib7338048AnimationNative.so | tee logs/file.txt
+          nm -D --defined-only kompas7338048/native_app/lib7338048AnimationNative.so | tee logs/symbols.txt
+          grep -q 'LoadKompasLibrary' logs/symbols.txt
+          grep -q 'UnloadKompasLibrary' logs/symbols.txt
+          echo RESULT=7338048_NATIVE_APP_COMPILE_PASS | tee logs/result.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7338048-native-app-compile
+          path: |
+            kompas7338048/native_app/lib7338048AnimationNative.so
+            logs/
+          if-no-files-found: warn
