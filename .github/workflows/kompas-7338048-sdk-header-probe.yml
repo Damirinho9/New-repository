@@ -1,0 +1,39 @@
+name: KOMPAS 7338048 SDK header probe
+
+on:
+  push:
+    branches: [kompas-7338048-animation-native]
+    paths:
+      - 'kompas7338048/sdk-header-trigger.txt'
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect official SDK header dependencies
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p logs deb root
+          echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
+          echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get -o Acquire::Retries=8 update
+          cd deb && apt-get download ascon-kompas-sdk-v25 && dpkg-deb -x ascon-kompas-sdk-v25_*.deb ../root && cd ..
+          D=root/opt/ascon/kompas3d-v25/SDK/KsAPI/Include
+          sed -n '1,180p' "$D/KsAPI.h" > logs/KsAPI-head.txt
+          sed -n '1,180p' "$D/KsAPI_fwd.h" > logs/KsAPI-fwd-head.txt
+          sed -n '1,180p' "$D/KompasLibraryActions.h" > logs/Actions-head.txt
+          grep -RIna -E 'IAPIObjectPtr|IObject2DHotPointPtr|IPropertyParamPtr|OnRunCommandHandler|RunCommandMode|ksRunCommandModeEnum' "$D" | head -n 2000 > logs/ptr-defs.txt || true
+          find "$D" -maxdepth 1 -type f -printf '%f\n' | sort > logs/include-files.txt
+          cat logs/KsAPI-head.txt logs/KsAPI-fwd-head.txt logs/Actions-head.txt logs/ptr-defs.txt
+          echo RESULT=7338048_SDK_HEADER_PROBE_PASS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7338048-sdk-header-probe
+          path: logs/
