@@ -93,7 +93,7 @@ for key,pt in points.items():
 def face_for(items,basename,radius=10.0):
     for obj,d in items:
         if d.get("part_file")==basename and abs(float(d.get("radius",-999))-radius)<0.2:
-            return ksapi.IFace(obj)
+            return obj
     raise RuntimeError(f"face not found {basename} in {[d for _,d in items]}")
 
 f_gear2=face_for(found["pair1"],"7338048_Шестерня_2_z25_m4.m3d")
