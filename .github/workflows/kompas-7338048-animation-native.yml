@@ -13,7 +13,7 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
 
@@ -43,7 +43,9 @@ jobs:
           echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
           echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
           sudo apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends ascon-kompas-study-v25 ascon-kompas-sdk-v25 ascon-kompas3d-v25
+          apt-cache show ascon-kompas3d-study-v25-full | tee /tmp/ascon-full-package.txt
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends ascon-kompas-study-v25 ascon-kompas-sdk-v25 ascon-kompas3d-v25 ascon-kompas3d-study-v25-full
+          dpkg -L ascon-kompas3d-study-v25-full | tee /tmp/ascon-full-files.txt
           BIN=/opt/ascon/kompas3d-v25/Bin
           test -x "$BIN/kStudy"
           test -f "$BIN/ksapi.py"
@@ -176,15 +178,18 @@ jobs:
           python3 -u kompas7338048/build_analysis_drawings.py | tee logs/build-analysis-drawings.txt
           grep -q 'RESULT=7338048_ANALYSIS_DRAWINGS_PASS' logs/build-analysis-drawings.txt
 
-          python3 -u kompas7338048/probe_mates_animation.py | tee logs/probe-mates-animation.txt
-          grep -q 'RESULT=7338048_MATES_ANIMATION_PROBE_PASS' logs/probe-mates-animation.txt
+          cp /tmp/ascon-full-package.txt logs/ascon-full-package.txt || true
+          cp /tmp/ascon-full-files.txt logs/ascon-full-files.txt || true
+          echo "===== FULL PACKAGE ANIMATION SEARCH =====" | tee logs/ascon-full-animation-search.txt
+          find /opt/ascon -type f \( -iname '*animat*' -o -iname '*.rtw' -o -iname '*animation*' -o -iname '*motion*' \) -print | tee -a logs/ascon-full-animation-search.txt || true
 
-          python3 -u kompas7338048/probe_mate_details.py | tee logs/probe-mate-details.txt
-          grep -q 'RESULT=7338048_MATE_DETAILS_PASS' logs/probe-mate-details.txt
+          python3 -u kompas7338048/build_animation_native.py | tee logs/build-animation-native.txt
+          grep -q 'RESULT=7338048_ANIMATION_NATIVE_BUILD_PASS' logs/build-animation-native.txt
 
-          python3 -u kompas7338048/probe_animation_deep.py | tee logs/probe-animation-deep.txt
-          grep -q 'RESULT=7338048_ANIMATION_DEEP_PROBE_PASS' logs/probe-animation-deep.txt
-          scrot logs/kompas-after-deep-probe.png || true
+          python3 -u kompas7338048/verify_animation_native.py | tee logs/verify-animation-native.txt
+          grep -q 'RESULT=7338048_ANIMATION_NATIVE_VERIFY_PASS' logs/verify-animation-native.txt
+
+          scrot logs/kompas-animation-built.png || true
 
           python3 -u kompas7338048/verify_native.py | tee logs/verify-native.txt
           grep -q 'RESULT=7338048_NATIVE_VERIFY_PASS' logs/verify-native.txt
@@ -206,6 +211,7 @@ jobs:
             7338048_KOMPAS_NATIVE.zip
             native7338048/
             native7338048_smoke/
-            animation7338048_probe/
+            animation7338048/
+            animation7338048_portable/
             logs/
           if-no-files-found: warn
