@@ -71,34 +71,40 @@ print("STATE_ATTACHED",
       "executable",found.IsExecutable(),
       "autostart",found.GetAutoStartStatus(),
       flush=True)
-if LOG.exists():
-    print("LOAD_LOG\n"+LOG.read_text(errors="replace"),flush=True)
-if not found.IsAttach():
-    raise RuntimeError("native AVI library registered but could not be attached")
 
-executed=False
-# KsAPI signature is Execute(command, post, externalInterface).
-for cmd in (1,0):
-    try:
-        r=found.Execute(cmd, False, None)
-        print("EXECUTE",cmd,r,flush=True)
-    except Exception as e:
-        print("EXEC_ERR",cmd,repr(e),flush=True)
-        continue
-    for _ in range(240):
-        try: app.PumpWaitingMessages()
-        except Exception: pass
-        if PASS.exists() or ERR.exists(): break
-        time.sleep(.05)
-    if PASS.exists():
-        executed=True
-        break
+# K733_AUTORUN makes the RTW perform its work from LoadKompasLibrary itself.
+# KOMPAS may unload a procedure library immediately after probing/attaching it;
+# that is acceptable once the native PASS marker exists.
+for _ in range(240):
+    try: app.PumpWaitingMessages()
+    except Exception: pass
+    if PASS.exists() or ERR.exists(): break
+    time.sleep(.05)
+
+if not PASS.exists() and not ERR.exists():
+    # Fallback only for installations that keep the library attached and expose
+    # executable commands through IProceduresLibrary.
+    for cmd in (1,0):
+        try:
+            r=found.Execute(cmd, False, None)
+            print("EXECUTE",cmd,r,flush=True)
+        except Exception as e:
+            print("EXEC_ERR",cmd,repr(e),flush=True)
+            continue
+        for _ in range(240):
+            try: app.PumpWaitingMessages()
+            except Exception: pass
+            if PASS.exists() or ERR.exists(): break
+            time.sleep(.05)
+        if PASS.exists() or ERR.exists():
+            break
+
 if LOG.exists():
     print("NATIVE_LOG\n"+LOG.read_text(errors="replace"),flush=True)
 if ERR.exists():
     raise RuntimeError("native AVI app: "+ERR.read_text(errors="replace"))
-if not executed:
-    raise RuntimeError("native AVI command did not complete")
+if not PASS.exists():
+    raise RuntimeError("native AVI RTW did not complete")
 if not OUT.exists() or OUT.stat().st_size<100000:
     raise RuntimeError(f"AVI missing/small: {OUT}")
 head=OUT.read_bytes()[:12]
