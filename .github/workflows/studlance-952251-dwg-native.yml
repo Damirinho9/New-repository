@@ -219,6 +219,8 @@ jobs:
             sleep 3
             import -display :99 -window root evidence/01_open_dialog.png || true
             xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee evidence/windows-open-dialog.txt || true
+            xwininfo -root -tree | tee evidence/xwininfo-open-dialog.txt || true
+            xprop -root _NET_ACTIVE_WINDOW | tee evidence/active-window-open-dialog.txt || true
 
             xdotool key ctrl+l || true
             sleep 1
@@ -233,6 +235,8 @@ jobs:
             xdotool getwindowname "$ACTIVE" 2>/dev/null | tee -a evidence/active-after-path.txt || true
             xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee evidence/windows-after-path.txt || true
             import -display :99 -window root evidence/02_after_path.png || true
+            xwininfo -root -tree | tee evidence/xwininfo-after-path.txt || true
+            xprop -root _NET_ACTIVE_WINDOW | tee evidence/active-window-after-path.txt || true
 
             TITLE=$(xdotool getwindowname "$ACTIVE" 2>/dev/null || true)
             if echo "$TITLE" | grep -Eiq 'DXF|DWG|импорт|параметр|открыт'; then
@@ -365,13 +369,14 @@ jobs:
           head -c 6 "output/952251_Графическая_часть.dwg" | grep -q '^AC10'
 
       - name: Upload verified DWG artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: 952251-native-dwg
-          if-no-files-found: error
+          if-no-files-found: warn
           path: |
             output/952251_Графическая_часть.dwg
-            evidence/dwg-signature.txt
+            evidence/
             evidence/dwg-file-type.txt
             evidence/dwg-sha256.txt
             evidence/structural-check.txt
