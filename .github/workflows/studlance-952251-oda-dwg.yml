@@ -138,9 +138,15 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          ODA=/tmp/squashfs-root/AppRun
-          xvfb-run -a "$ODA" "$PWD/oda_in" "$PWD/oda_out" ACAD2018 DWG 0 1 "*.dxf"             > evidence/oda-dxf-to-dwg.log 2>&1
+          ODA=/tmp/ODAFileConverter.AppImage
+          ldd /tmp/squashfs-root/usr/bin/ODAFileConverter | tee evidence/oda-ldd.txt || true
+          set +e
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a "$ODA" "$PWD/oda_in" "$PWD/oda_out" ACAD2018 DWG 0 1 "*.dxf" > evidence/oda-dxf-to-dwg.log 2>&1
+          RC=$?
+          set -e
           cat evidence/oda-dxf-to-dwg.log
+          echo "ODA_DXF_TO_DWG_RC=$RC" | tee -a evidence/oda-dxf-to-dwg.log
+          test "$RC" -eq 0
           find oda_out -maxdepth 3 -type f -printf '%p %s bytes\n' | tee evidence/oda-output-files.txt
 
           DWG=$(find oda_out -type f -iname '*.dwg' | head -1)
@@ -159,9 +165,14 @@ jobs:
         run: |
           set -euxo pipefail
           cp output/952251_Графическая_часть.dwg verify_in/952251_graphics.dwg
-          ODA=/tmp/squashfs-root/AppRun
-          xvfb-run -a "$ODA" "$PWD/verify_in" "$PWD/verify_out" ACAD2018 DXF 0 1 "*.dwg"             > evidence/oda-dwg-to-dxf.log 2>&1
+          ODA=/tmp/ODAFileConverter.AppImage
+          set +e
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a "$ODA" "$PWD/verify_in" "$PWD/verify_out" ACAD2018 DXF 0 1 "*.dwg" > evidence/oda-dwg-to-dxf.log 2>&1
+          RC=$?
+          set -e
           cat evidence/oda-dwg-to-dxf.log
+          echo "ODA_DWG_TO_DXF_RC=$RC" | tee -a evidence/oda-dwg-to-dxf.log
+          test "$RC" -eq 0
           RT=$(find verify_out -type f -iname '*.dxf' | head -1)
           test -n "$RT"
           test -s "$RT"
