@@ -88,7 +88,7 @@ def add_rl():
     tr=req(ksapi.IMate3DTransmission(raw),"cast rack transmission")
     tr.SetName("TMM_Рейка_R50"); tr.SetBaseObject1(gear2); tr.SetBaseObject2(rack6)
     tr.SetMotionType1(c3d.ksMMotionRotation); tr.SetMotionType2(c3d.ksMMotionLinear)
-    tr.SetRotationAxis1(req(shaft1.GetDefaultObject(c3d.o3d_axisOZ),"rack rotation axis"))
+    tr.SetRotationAxis1(req(gear2.GetDefaultObject(c3d.o3d_axisOZ),"rack rotation axis"))
     tr.SetTrajectory2(req(guide7.GetDefaultObject(c3d.o3d_axisOX),"rack guide trajectory"))
     req(tr.SetScale(1.0,50.0),"rack scale")
     tr.SetDirection1(True); tr.SetDirection2(False)
@@ -98,9 +98,9 @@ def add_rl():
     return tr
 
 add_rr("TMM_Первая_ступень_18_25",gear2,wheel4,18,25,
-       shaft1.GetDefaultObject(c3d.o3d_axisOZ),shaft5.GetDefaultObject(c3d.o3d_axisOZ))
+       gear2.GetDefaultObject(c3d.o3d_axisOZ),wheel4.GetDefaultObject(c3d.o3d_axisOZ))
 add_rr("TMM_Вторая_ступень_59_27",pinion10,wheel3,59,27,
-       shaft5.GetDefaultObject(c3d.o3d_axisOZ),shaft1.GetDefaultObject(c3d.o3d_axisOZ))
+       pinion10.GetDefaultObject(c3d.o3d_axisOZ),wheel3.GetDefaultObject(c3d.o3d_axisOZ))
 add_rl()
 req(mates.GetCount()==11,f"final mate count before save {mates.GetCount()}")
 req(top.RebuildModel(True),"rebuild with transmissions")
