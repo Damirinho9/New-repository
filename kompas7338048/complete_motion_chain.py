@@ -110,7 +110,9 @@ print("REOPEN_MATES",json.dumps(records,ensure_ascii=False),flush=True)
 req(counts.get(c3d.mc_Transmission,0)>=3,"missing transmissions")
 req(counts.get(c3d.mc_Dependent,0)>=3,"missing dependent mates")
 req(counts.get(c3d.mc_Coincidence,0)>=2,"missing rack guide mates")
-req(counts.get(c3d.mc_Concentric,0)>=2,"missing central shaft concentric mates")\nreq(counts.get(c3d.mc_Parallel,0)>=1,"missing wheel4 shaft parallel mate")\nreq(counts.get(c3d.mc_Distance,0)>=1,"missing wheel4 shaft zero-distance mate")
+req(counts.get(c3d.mc_Concentric,0)>=2,"missing central shaft concentric mates")
+req(counts.get(c3d.mc_Parallel,0)>=1,"missing wheel4 shaft parallel mate")
+req(counts.get(c3d.mc_Distance,0)>=1,"missing wheel4 shaft zero-distance mate")
 req(all(x["valid"] for x in records),"one or more mates invalid")
 
 def snap(part,label):
