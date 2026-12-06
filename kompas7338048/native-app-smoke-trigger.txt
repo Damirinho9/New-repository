@@ -1,1 +1,1 @@
-native-app-smoke-cxx20-r3
+native-app-smoke-cxx20-cdecl-r4
