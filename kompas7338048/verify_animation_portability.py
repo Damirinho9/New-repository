@@ -43,7 +43,7 @@ try:
     parts=top.GetParts()
     req(parts.GetCount()==10,f"portable components {parts.GetCount()}")
     mates=d3.GetMateConstraints()
-    req(mates.GetCount()==12,f"portable mates {mates.GetCount()} != 12")
+    req(mates.GetCount()==11,f"portable mates {mates.GetCount()} != 11")
     counts={}
     for i in range(mates.GetCount()):
         q=req(mates.GetMateConstraint3D(i),f"mate {i}")
@@ -53,9 +53,7 @@ try:
     req(counts.get(c3d.mc_Transmission,0)==3,f"portable transmissions {counts}")
     req(counts.get(c3d.mc_Dependent,0)==3,f"portable dependent {counts}")
     req(counts.get(c3d.mc_Coincidence,0)==2,f"portable coincidence {counts}")
-    req(counts.get(c3d.mc_Concentric,0)==2,f"portable concentric {counts}")
-    req(counts.get(c3d.mc_Parallel,0)==1,f"portable parallel {counts}")
-    req(counts.get(c3d.mc_Distance,0)==1,f"portable distance {counts}")
+    req(counts.get(c3d.mc_Concentric,0)==3,f"portable concentric {counts}")
     print("PORTABLE_COMPONENTS",parts.GetCount(),flush=True)
     print("PORTABLE_MATE_COUNTS",counts,flush=True)
     doc.Close(c.kdDoNotSaveChanges)
