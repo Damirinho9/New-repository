@@ -1,4 +1,4 @@
-name: KOMPAS 7338048 native smoke gate
+name: KOMPAS 7338048 full native CAD
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  native-smoke:
+  native:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -52,11 +52,11 @@ jobs:
           ldd "$BIN/kStudy" | tee /tmp/kstudy-ldd.txt
           ! grep -q 'not found' /tmp/kstudy-ldd.txt
 
-      - name: Start KOMPAS and run 7338048 native smoke gate
+      - name: Start KOMPAS, pass smoke gate and build 7338048 native CAD
         shell: bash
         run: |
           set -euxo pipefail
-          mkdir -p logs native7338048_smoke "$RUNNER_TEMP/xdg" "$RUNNER_TEMP/home"
+          mkdir -p logs native7338048_smoke native7338048 "$RUNNER_TEMP/xdg" "$RUNNER_TEMP/home"
           chmod 700 "$RUNNER_TEMP/xdg"
           BIN=/opt/ascon/kompas3d-v25/Bin
           export HOME="$RUNNER_TEMP/home"
@@ -113,7 +113,7 @@ jobs:
           test "$ready" = 1
 
           python3 kompas7338048/calculate.py | tee logs/calculate.txt
-          grep -q 'RESULT=7338048_INPUT_PARAMETERS_READY' logs/calculate.txt
+          grep -q 'RESULT=7338048_CALC_PASS' logs/calculate.txt
 
           python3 -u kompas7338048/smoke_native.py | tee logs/native-smoke.txt
           grep -q 'RESULT=7338048_NATIVE_M3D_A3D_CDW_SMOKE_PASS' logs/native-smoke.txt
@@ -125,12 +125,40 @@ jobs:
           unzip -t native7338048_smoke/7338048_smoke_assembly.a3d
           unzip -t native7338048_smoke/7338048_smoke_drawing.cdw
 
+          python3 -u kompas7338048/build_gears.py | tee logs/build-gears.txt
+          grep -q 'RESULT=7338048_GEARS_PASS' logs/build-gears.txt
+
+          python3 -u kompas7338048/build_rack.py | tee logs/build-rack.txt
+          grep -q 'RESULT=7338048_RACK_PASS' logs/build-rack.txt
+
+          python3 -u kompas7338048/build_parts.py | tee logs/build-parts.txt
+          grep -q 'RESULT=7338048_PARTS_PASS' logs/build-parts.txt
+
+          python3 -u kompas7338048/build_assembly.py | tee logs/build-assembly.txt
+          grep -q 'RESULT=7338048_ASSEMBLY_PASS' logs/build-assembly.txt
+
+          python3 -u kompas7338048/build_drawings.py | tee logs/build-drawings.txt
+          grep -q 'RESULT=7338048_DRAWINGS_PASS' logs/build-drawings.txt
+
+          python3 -u kompas7338048/verify_native.py | tee logs/verify-native.txt
+          grep -q 'RESULT=7338048_NATIVE_VERIFY_PASS' logs/verify-native.txt
+
+          test "$(find native7338048 -maxdepth 1 -type f -name '*.m3d' | wc -l)" -eq 10
+          test "$(find native7338048 -maxdepth 1 -type f -name '*.a3d' | wc -l)" -eq 1
+          test "$(find native7338048 -maxdepth 1 -type f -name '*.cdw' | wc -l)" -eq 2
+          test -s native7338048/7338048_native_manifest.json
+          grep -q '"portable_copy_rebuild": true' native7338048/7338048_native_manifest.json
+
+          (cd native7338048 && zip -r ../7338048_KOMPAS_NATIVE.zip .)
+          test -s 7338048_KOMPAS_NATIVE.zip
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: 7338048-native-smoke
+          name: 7338048-native-full
           path: |
+            7338048_KOMPAS_NATIVE.zip
+            native7338048/
             native7338048_smoke/
-            kompas7338048/7338048_input_parameters.json
             logs/
           if-no-files-found: warn
