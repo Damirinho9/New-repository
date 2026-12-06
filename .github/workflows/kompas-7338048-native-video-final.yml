@@ -137,11 +137,12 @@ jobs:
           grep -q 'RESULT=7338048_KOMPAS_NATIVE_FRAMES_PASS' logs/generate-native-frames.txt
           test "$(find video7338048/frames -type f -name 'frame*.jpg' | wc -l)" -eq 136
 
+          file /opt/ascon/kompas3d-v25/Libs/Reviewer/libReviewer.rtw | tee logs/builtin-rtw-file.txt || true
           INC=/opt/ascon/kompas3d-v25/SDK/KsAPI/Include
           g++ -std=c++20 -D__cdecl= -O2 -fPIC -shared -fvisibility=hidden -I"$INC" \
             kompas7338048/native_app/native_avi_app.cpp \
-            -o kompas7338048/native_app/lib7338048NativeAvi.so
-          nm -D --defined-only kompas7338048/native_app/lib7338048NativeAvi.so | tee logs/native-avi-symbols.txt
+            -o kompas7338048/native_app/lib7338048NativeAvi.rtw
+          nm -D --defined-only kompas7338048/native_app/lib7338048NativeAvi.rtw | tee logs/native-avi-symbols.txt
           grep -q 'LoadKompasLibrary' logs/native-avi-symbols.txt
           grep -q 'UnloadKompasLibrary' logs/native-avi-symbols.txt
 
