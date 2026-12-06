@@ -189,11 +189,12 @@ jobs:
           xdotool key ctrl+o
           sleep 5
           import -display :99 -window root evidence/00_component_eula.png || true
-          xdotool windowactivate --sync "$MAIN"
-          xdotool windowfocus --sync "$MAIN"
-          xdotool key Return
+          xdotool getmouselocation --shell | tee evidence/pointer-before-component-accept.txt
+          xdotool mousedown 1
+          sleep 1
+          xdotool mouseup 1
           sleep 4
-          import -display :99 -window root evidence/00b_after_component_eula_enter.png || true
+          import -display :99 -window root evidence/00b_after_component_eula_click.png || true
 
           # Now request Open again - this time the KOMPAS-Graphic module is initialized.
           xdotool windowactivate --sync "$MAIN"
