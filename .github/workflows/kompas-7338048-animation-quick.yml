@@ -136,6 +136,9 @@ jobs:
           grep -q 'RESULT=7338048_NATIVE_TRANSMISSION_MATES_PASS' logs/build-animation-mates.txt
           test -s animation7338048/7338048_Механизм_Сборка_ANIMATION.a3d
 
+          timeout 120 python3 -u kompas7338048/complete_motion_chain.py | tee logs/complete-motion-chain.txt
+          grep -q 'RESULT=7338048_FULL_NATIVE_MOTION_CHAIN_PROBE_PASS' logs/complete-motion-chain.txt
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
