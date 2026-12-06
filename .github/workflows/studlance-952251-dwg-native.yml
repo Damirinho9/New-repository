@@ -180,28 +180,41 @@ jobs:
           SRC="$(pwd)/input/952251_graphics_final.dxf"
           xdotool windowactivate --sync "$MAIN"
           xdotool windowfocus --sync "$MAIN"
-          xdotool key ctrl+o
-          sleep 3
 
-          GRAPHIC_EULA=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
-          echo "GRAPHIC_EULA=$GRAPHIC_EULA" | tee evidence/graphic-eula.txt
-          if [ -n "$GRAPHIC_EULA" ]; then
-            eval "$(xdotool getwindowgeometry --shell "$GRAPHIC_EULA")"
-            GX=$((X + WIDTH * 65 / 100))
-            GY=$((Y + HEIGHT - 42))
-            xdotool windowfocus --sync "$GRAPHIC_EULA"
-            xdotool mousemove --sync "$GX" "$GY"
-            xdotool click 1
-            sleep 4
-            GRAPHIC_EULA_AFTER=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
-            echo "GRAPHIC_EULA_AFTER=$GRAPHIC_EULA_AFTER" | tee evidence/graphic-eula-after.txt
-            test -z "$GRAPHIC_EULA_AFTER"
+          # Opening KOMPAS-Graphic can lazily show one or more component EULAs.
+          # Loop until Ctrl+O no longer produces an EULA.
+          for cycle in 1 2 3; do
             xdotool windowactivate --sync "$MAIN"
             xdotool windowfocus --sync "$MAIN"
             xdotool key ctrl+o
-            sleep 3
-          fi
+            COMPONENT_EULA=""
+            for wait_i in $(seq 1 10); do
+              sleep 1
+              COMPONENT_EULA=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
+              [ -n "$COMPONENT_EULA" ] && break
+            done
+            echo "CYCLE_${cycle}_EULA=$COMPONENT_EULA" | tee -a evidence/component-eulas.txt
 
+            if [ -z "$COMPONENT_EULA" ]; then
+              echo "CYCLE_${cycle}=NO_EULA_ASSUME_OPEN_DIALOG" | tee -a evidence/component-eulas.txt
+              break
+            fi
+
+            eval "$(xdotool getwindowgeometry --shell "$COMPONENT_EULA")"
+            CX=$((X + WIDTH * 65 / 100))
+            CY=$((Y + HEIGHT - 42))
+            xdotool windowfocus --sync "$COMPONENT_EULA"
+            xdotool mousemove --sync "$CX" "$CY"
+            xdotool click 1
+            sleep 4
+
+            LEFT=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
+            echo "CYCLE_${cycle}_EULA_AFTER=$LEFT" | tee -a evidence/component-eulas.txt
+            test -z "$LEFT"
+          done
+
+          # Give the real Open dialog time to settle after the last Ctrl+O.
+          sleep 2
           import -display :99 -window root evidence/01_open_dialog.png || true
           xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee evidence/windows-open-dialog.txt || true
           xwininfo -root -tree | tee evidence/xwininfo-open-dialog.txt || true
