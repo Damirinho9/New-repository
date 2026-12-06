@@ -36,13 +36,13 @@ def main():
         lib.req(src.is_file(), f"missing component {filename}")
         q = lib.req(parts.AddFromFile(str(src.resolve()), True, True), f"insert {filename}")
         q.SetName(label)
-        q.SetFixed(bool(fixed))
+        # Place the component before fixing it. Fixing first prevents a fixed
+        # component from accepting the intended placement in KOMPAS v25.
+        q.SetFixed(False)
         pl = lib.req(q.GetPlacement(), f"placement {filename}")
         lib.req(pl.SetOrigin(float(xyz[0]), float(xyz[1]), float(xyz[2])), f"origin {filename}")
-        try:
-            q.UpdatePlacement(True)
-        except Exception:
-            pass
+        lib.req(q.UpdatePlacement(True), f"update placement {filename}")
+        q.SetFixed(bool(fixed))
 
     lib.req(top.RebuildModel(True), "assembly rebuild")
     lib.req(parts.GetCount() == len(components), f"assembly component count {parts.GetCount()}")
