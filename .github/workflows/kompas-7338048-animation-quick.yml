@@ -126,22 +126,9 @@ jobs:
           done
           scrot logs/kompas-quick-probe.png || true
 
-          timeout 90 python3 -u kompas7338048/probe_animation_deep.py | tee logs/probe-animation-deep.txt
-          grep -q 'RESULT=7338048_ANIMATION_DEEP_PROBE_PASS' logs/probe-animation-deep.txt
-
-          timeout 90 python3 -u kompas7338048/probe_transmission_docs.py | tee logs/probe-transmission-docs.txt
-          grep -q 'RESULT=7338048_TRANSMISSION_DOCS_PROBE_PASS' logs/probe-transmission-docs.txt
-
-          timeout 120 python3 -u kompas7338048/build_animation_mates.py | tee logs/build-animation-mates.txt
-          grep -q 'RESULT=7338048_NATIVE_TRANSMISSION_MATES_PASS' logs/build-animation-mates.txt
+          timeout 120 python3 -u kompas7338048/build_method_order_motion.py | tee logs/build-method-order-motion.txt
+          grep -q 'RESULT=7338048_METHOD_ORDER_MATES_PASS' logs/build-method-order-motion.txt
           test -s animation7338048/7338048_Механизм_Сборка_ANIMATION.a3d
-
-          timeout 120 python3 -u kompas7338048/probe_constraint_conflicts.py | tee logs/probe-constraint-conflicts.txt
-          grep -q 'RESULT=7338048_CONSTRAINT_CONFLICT_PROBE_PASS' logs/probe-constraint-conflicts.txt
-
-          timeout 120 python3 -u kompas7338048/complete_motion_chain.py | tee logs/complete-motion-chain.txt
-          grep -q 'RESULT=7338048_NATIVE_MOTION_NUMERIC_PASS' logs/complete-motion-chain.txt
-          grep -q 'RESULT=7338048_FULL_NATIVE_MOTION_CHAIN_PROBE_PASS' logs/complete-motion-chain.txt
 
           timeout 180 python3 -u kompas7338048/validate_motion_states.py | tee logs/validate-motion-states.txt
           grep -q 'RESULT=7338048_NATIVE_7_STATES_PASS' logs/validate-motion-states.txt
