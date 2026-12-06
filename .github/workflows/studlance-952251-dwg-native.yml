@@ -220,7 +220,6 @@ jobs:
             import -display :99 -window root evidence/01_open_dialog.png || true
             xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee evidence/windows-open-dialog.txt || true
 
-            # Qt file dialog: Ctrl+L exposes the location/name field.
             xdotool key ctrl+l || true
             sleep 1
             printf '%s' "$SRC" | xclip -selection clipboard
@@ -229,7 +228,6 @@ jobs:
             xdotool key Return
             sleep 5
 
-            # Accept default DXF/DWG import settings if a converter dialog appeared.
             ACTIVE=$(xdotool getwindowfocus || true)
             echo "ACTIVE_AFTER_PATH=$ACTIVE" | tee evidence/active-after-path.txt
             xdotool getwindowname "$ACTIVE" 2>/dev/null | tee -a evidence/active-after-path.txt || true
@@ -242,7 +240,6 @@ jobs:
               sleep 6
             fi
 
-            # A license warning may appear when the imported drawing becomes active.
             LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
             echo "LICENSE_DIALOG=$LIC" | tee evidence/license-dialog.txt
             if [ -n "$LIC" ]; then
@@ -254,33 +251,33 @@ jobs:
             xdotool windowactivate --sync "$MAIN" || true
             import -display :99 -window root evidence/03_after_dxf_import.png || true
             xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee evidence/windows-after-import.txt || true
-
-            timeout 40 python3 - <<'PY' | tee evidence/visible-api-after-gui-open.log
-            from pathlib import Path
-            import ksapi, hashlib
-            src=Path("input/952251_graphics_final.dxf").resolve()
-            out=Path("output/952251_graphics.dwg").resolve()
-            app=ksapi.GetKompas()
-            print("APP=",app)
-            if app is None:
-                raise SystemExit("GetKompas after GUI open returned None")
-            print("APP_NAME=",app.GetApplicationName(True))
-            print("BUILD=",app.GetBuildNumber())
-            active=app.GetActiveDocument()
-            print("ACTIVE=",active)
-            if active is None:
-                raise SystemExit("no active document after GUI DXF open")
-            print("ACTIVE_TYPE=",active.GetDocumentType())
-            ok=active.SaveAs(str(out))
-            print("SAVE_AS_DWG=",ok)
-            print("DWG_EXISTS_AFTER_SAVE=",out.exists())
-            print("DWG_SIZE_AFTER_SAVE=",out.stat().st_size if out.exists() else -1)
-            if not out.exists() or out.stat().st_size<64:
-                raise SystemExit("DWG not created after GUI import")
-            print("DWG_HEAD=",out.read_bytes()[:16])
-            print("DWG_SHA256=",hashlib.sha256(out.read_bytes()).hexdigest())
-            PY
           fi
+
+          # After either API or GUI import, attach to the active real document and save DWG.
+          timeout 40 python3 - <<'PY' | tee evidence/visible-api-after-gui-open.log
+          from pathlib import Path
+          import ksapi, hashlib
+          out=Path("output/952251_graphics.dwg").resolve()
+          app=ksapi.GetKompas()
+          print("APP=",app)
+          if app is None:
+              raise SystemExit("GetKompas after GUI open returned None")
+          print("APP_NAME=",app.GetApplicationName(True))
+          print("BUILD=",app.GetBuildNumber())
+          active=app.GetActiveDocument()
+          print("ACTIVE=",active)
+          if active is None:
+              raise SystemExit("no active document after GUI DXF open")
+          print("ACTIVE_TYPE=",active.GetDocumentType())
+          ok=active.SaveAs(str(out))
+          print("SAVE_AS_DWG=",ok)
+          print("DWG_EXISTS_AFTER_SAVE=",out.exists())
+          print("DWG_SIZE_AFTER_SAVE=",out.stat().st_size if out.exists() else -1)
+          if not out.exists() or out.stat().st_size<64:
+              raise SystemExit("DWG not created after GUI import")
+          print("DWG_HEAD=",out.read_bytes()[:16])
+          print("DWG_SHA256=",hashlib.sha256(out.read_bytes()).hexdigest())
+          PY
 
           test -s output/952251_graphics.dwg
           head -c 6 output/952251_graphics.dwg | grep -q '^AC10'
