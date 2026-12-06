@@ -1,1 +1,1 @@
-native-app-smoke-r1
+native-app-smoke-r2
