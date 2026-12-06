@@ -247,7 +247,7 @@ def main():
     # Rotation -> translation official ratio for rack-pinion is 1:R, R=50 mm.
     add_transmission(mates,g2,rack,"M03_rotation_linear_rack",
         c3d.ksMMotionRotation,c3d.ksMMotionLinear,1.0,50.0,
-        axis1=obj(g2,c3d.o3d_axisOZ),trajectory2=obj(rack,c3d.o3d_axisOX),dir1=True,dir2=True)
+        axis1=obj(g2,c3d.o3d_axisOZ),trajectory2=obj(guide,c3d.o3d_axisOX),dir1=True,dir2=True)
 
     req(top.RebuildModel(True),"rebuild with mates")
     print("MATE_COUNT",mates.GetCount(),flush=True)
