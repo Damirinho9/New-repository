@@ -221,6 +221,15 @@ jobs:
           echo "OPEN_WID=$OPEN_WID" | tee evidence/open-dialog.txt
           xdotool getwindowname "$OPEN_WID" 2>/dev/null | tee -a evidence/open-dialog.txt || true
 
+          # Inspect the actual file-type choices offered by KOMPAS-Graphic.
+          # Coordinates are relative to the proven 850x538 "Выберите файлы для открытия" dialog.
+          xdotool mousemove --window "$OPEN_WID" --sync 620 475
+          xdotool click 1
+          sleep 2
+          import -display :99 -window root evidence/04b_open_filetype_dropdown.png || true
+          xdotool key Escape || true
+          sleep 1
+
           xdotool key ctrl+l || true
           sleep 1
           printf '%s' "$SRC" | xclip -selection clipboard
