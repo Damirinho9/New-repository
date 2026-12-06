@@ -1,0 +1,47 @@
+name: KOMPAS 7338048 SDK native app probe
+
+on:
+  push:
+    branches: [kompas-7338048-animation-native]
+    paths:
+      - 'kompas7338048/sdk-app-probe-trigger.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install official KOMPAS SDK and inspect Linux native app samples
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p logs
+          echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
+          echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get -o Acquire::Retries=8 update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ascon-kompas-sdk-v25 ascon-kompas3d-v25 ascon-kompas-study-v25 build-essential cmake pkg-config
+          dpkg -L ascon-kompas-sdk-v25 | tee logs/sdk-files.txt
+          find /opt/ascon -maxdepth 6 -type f \( -iname 'CMakeLists.txt' -o -iname 'Makefile' -o -iname '*.cpp' -o -iname '*.cxx' -o -iname '*.h' -o -iname '*.hpp' \) -print | sort | tee logs/sdk-source-files.txt
+          grep -RIna --include='*.cpp' --include='*.cxx' --include='*.h' --include='*.hpp' --include='CMakeLists.txt' --include='Makefile'             -E 'LoadKompasLibrary|UnloadKompasLibrary|KsAPI|KAPI|GetKompas|IKompasDocument|SaveAsToRasterFormat' /opt/ascon 2>/dev/null             | head -n 2000 | tee logs/sdk-symbol-hits.txt || true
+          while IFS= read -r f; do
+            case "$f" in
+              *CMakeLists.txt|*Makefile|*.cpp|*.cxx)
+                if grep -qE 'LoadKompasLibrary|UnloadKompasLibrary' "$f" 2>/dev/null; then
+                  echo "===== $f =====" | tee -a logs/native-app-samples.txt
+                  sed -n '1,260p' "$f" | tee -a logs/native-app-samples.txt
+                fi
+              ;;
+            esac
+          done < logs/sdk-source-files.txt
+          echo RESULT=7338048_SDK_NATIVE_APP_PROBE_PASS | tee logs/result.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7338048-sdk-native-app-probe
+          path: logs/
+          if-no-files-found: warn
