@@ -410,6 +410,39 @@ jobs:
             sleep 3
           fi
 
+          # Initialize KOMPAS-Graphic in the fresh process before using Open.
+          # A clean GUI does not service Ctrl+O until the drawing module is loaded.
+          xdotool windowactivate --sync "$MAIN"
+          xdotool windowfocus --sync "$MAIN"
+          xdotool key --window "$MAIN" F5 || true
+          sleep 3
+          import -display :99 -window root evidence/10r_home_before_graphic_init.png || true
+
+          LIC2=""
+          for attempt in $(seq 1 12); do
+            echo "REOPEN_GRAPHIC_INIT_ATTEMPT=$attempt" | tee -a evidence/reopen-graphic-attempts.txt
+            xdotool windowactivate --sync "$MAIN"
+            xdotool windowfocus --sync "$MAIN"
+            xdotool mousemove --window "$MAIN" --sync 920 203
+            xdotool click --repeat 2 --delay 220 1
+            for j in $(seq 1 4); do
+              sleep 1
+              LIC2=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+              [ -n "$LIC2" ] && break
+            done
+            [ -n "$LIC2" ] && break
+            xdotool key Escape || true
+            sleep 1
+          done
+          echo "REOPEN_GRAPHIC_LICENSE_DIALOG=$LIC2" | tee evidence/reopen-graphic-license-dialog.txt
+          test -n "$LIC2"
+          xdotool windowfocus --sync "$LIC2"
+          xdotool key Escape || true
+          sleep 2
+          LIC2_AFTER=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+          echo "REOPEN_GRAPHIC_LICENSE_AFTER=$LIC2_AFTER" | tee evidence/reopen-graphic-license-after.txt
+          test -z "$LIC2_AFTER"
+
           xdotool windowactivate --sync "$MAIN"
           xdotool windowfocus --sync "$MAIN"
           xdotool key ctrl+o
