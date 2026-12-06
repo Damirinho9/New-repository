@@ -2,7 +2,7 @@ from __future__ import annotations
 import pathlib, time
 import ksapi
 
-LIB=pathlib.Path("kompas7338048/native_app/lib7338048NativeAvi.so").resolve()
+LIB=pathlib.Path("kompas7338048/native_app/lib7338048NativeAvi.rtw").resolve()
 OUT=pathlib.Path("video7338048/7338048_Анимация_КОМПАС.avi").resolve()
 PASS=pathlib.Path("/tmp/7338048_native_avi_pass.txt")
 ERR=pathlib.Path("/tmp/7338048_native_avi_error.txt")
