@@ -1,0 +1,48 @@
+name: KOMPAS 7338048 RTW ABI probe
+
+on:
+  push:
+    branches: [kompas-7338048-animation-native]
+    paths:
+      - 'kompas7338048/rtw-abi-trigger.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract exact RTW ABI from official SDK
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p logs debs root
+          echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
+          echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get -o Acquire::Retries=8 update
+          cd debs
+          apt-get download ascon-kompas-sdk-v25
+          cd ..
+          dpkg-deb -x debs/*.deb root
+          H=$(find root -type f -name KompasLibraryActions.h -print -quit)
+          test -n "$H"
+          echo "$H" | tee logs/header-path.txt
+          sed -n '1,260p' "$H" | tee logs/KompasLibraryActions.txt
+          grep -RIna -E 'LoadKompasLibrary|UnloadKompasLibrary|AddRunCommandHandler|OnRunCommand|RunCommand|APP_EXP_FUNC' root/opt/ascon/kompas3d-v25/SDK             | head -n 2000 | tee logs/abi-hits.txt || true
+          find root -type f \( -name '*.cpp' -o -name '*.cxx' -o -name '*.h' \) -print0 |             xargs -0 grep -Il 'LoadKompasLibrary' | tee logs/sample-files.txt || true
+          : > logs/samples.txt
+          while IFS= read -r f; do
+            echo "===== $f =====" | tee -a logs/samples.txt
+            grep -n -B20 -A80 -E 'LoadKompasLibrary|UnloadKompasLibrary|AddRunCommandHandler' "$f" | tee -a logs/samples.txt || true
+          done < logs/sample-files.txt
+          echo RESULT=7338048_RTW_ABI_PROBE_PASS | tee logs/result.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7338048-rtw-abi
+          path: logs/
+          if-no-files-found: warn
