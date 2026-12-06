@@ -128,7 +128,6 @@ if tr is not None:
         trycall("SetDirection2(False)", lambda: tr2.SetDirection2(False))
         trycall("GetDirection1", tr2.GetDirection1)
         trycall("GetDirection2", tr2.GetDirection2)
-        trycall("Transmission.Update without bases", tr2.Update)
 
 # Enumerate mate constants and motion constants.
 for name in sorted(dir(c3d)):
