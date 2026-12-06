@@ -1,0 +1,202 @@
+name: StudLance 952251 native DXF to DWG via KOMPAS v25
+
+on:
+  push:
+    branches:
+      - studlance-952251-dwg-native
+    paths:
+      - ".github/workflows/studlance-952251-dwg-native.yml"
+      - "studlance_952251/**"
+  workflow_dispatch:
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install official KOMPAS v25 + SDK
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y wget ca-certificates gnupg xvfb net-tools iproute2 file python3-pip \
+            libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxkbcommon-x11-0
+          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
+          sudo bash /tmp/ascon.sh || true
+          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' \
+            | sudo tee /etc/apt/sources.list.d/ascon.list
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+          dpkg -l 'ascon-kompas*'
+          apt-cache search ascon | grep -Ei 'dwg|dxf|convert|translator|kompas' || true
+          python3 -m pip install --break-system-packages ezdxf
+
+      - name: Restore exact checked DXF and verify source hash
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p input output evidence
+          python3 - <<'PY'
+          import base64, gzip, pathlib, hashlib
+          payload = pathlib.Path("studlance_952251/952251_graphics_final.dxf.gz.b64").read_text(encoding="ascii").strip()
+          b = gzip.decompress(base64.b64decode(payload))
+          p = pathlib.Path("input/952251_graphics_final.dxf")
+          p.write_bytes(b)
+          h = hashlib.sha256(b).hexdigest()
+          print("DXF_SIZE=", len(b))
+          print("DXF_SHA256=", h)
+          if h != "9ed798441ec7a9f6c83321c512441c46605e26c2b6752b1912678b71ad1b3fe7":
+              raise SystemExit("source DXF hash mismatch")
+          PY
+          file input/952251_graphics_final.dxf | tee evidence/source-file.txt
+          sha256sum input/952251_graphics_final.dxf | tee evidence/source-sha256.txt
+
+      - name: Native KOMPAS API conversion DXF to DWG and reopen
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export PYTHONPATH=/opt/ascon/kompas3d-v25/Bin
+          timeout 240 xvfb-run -a --server-args="-screen 0 1920x1080x24 -ac" python3 - <<'PY' | tee evidence/kompas-convert.log
+          from pathlib import Path
+          import hashlib, sys
+          sys.path.append('/opt/ascon/kompas3d-v25/Bin')
+          import ksapi
+
+          src = Path("input/952251_graphics_final.dxf").resolve()
+          out = Path("output/952251_graphics.dwg").resolve()
+          rt = Path("evidence/952251_roundtrip.dxf").resolve()
+
+          app = ksapi.OpenKompasInvisible()
+          print("APP=", app)
+          if app is None:
+              raise SystemExit("OpenKompasInvisible returned None")
+          print("APP_NAME=", app.GetApplicationName(True))
+          print("BUILD=", app.GetBuildNumber())
+
+          docs = app.GetDocuments()
+          print("DOCS=", docs)
+          if docs is None:
+              raise SystemExit("GetDocuments returned None")
+
+          doc = docs.Open(str(src), True, False)
+          print("OPEN_DXF=", doc)
+          if doc is None:
+              try: print("KOMPAS_ERROR_OPEN_DXF=", app.GetKompasError())
+              except Exception as exc: print("KOMPAS_ERROR_QUERY_FAIL=", type(exc).__name__, str(exc))
+              raise SystemExit("KOMPAS could not open source DXF")
+
+          try: print("DXF_DOC_TYPE=", doc.GetDocumentType())
+          except Exception as exc: print("DXF_DOC_TYPE_WARN=", type(exc).__name__, str(exc))
+
+          ok = doc.SaveAs(str(out))
+          print("SAVE_AS_DWG=", ok)
+          print("DWG_EXISTS_AFTER_SAVE=", out.exists())
+          print("DWG_SIZE_AFTER_SAVE=", out.stat().st_size if out.exists() else -1)
+          if not out.exists() or out.stat().st_size < 64:
+              try: print("KOMPAS_ERROR_SAVE_DWG=", app.GetKompasError())
+              except Exception as exc: print("KOMPAS_ERROR_QUERY_FAIL=", type(exc).__name__, str(exc))
+              raise SystemExit("DWG not created by KOMPAS SaveAs")
+
+          head = out.read_bytes()[:16]
+          print("DWG_HEAD=", head)
+          print("DWG_SHA256=", hashlib.sha256(out.read_bytes()).hexdigest())
+          if not head.startswith(b"AC10"):
+              raise SystemExit("output lacks AC10xx DWG signature")
+
+          try:
+              doc.Close(1)
+          except Exception as exc:
+              print("CLOSE_DXF_WARN=", type(exc).__name__, str(exc))
+
+          reopened = docs.Open(str(out), True, False)
+          print("REOPEN_DWG=", reopened)
+          if reopened is None:
+              try: print("KOMPAS_ERROR_REOPEN_DWG=", app.GetKompasError())
+              except Exception as exc: print("KOMPAS_ERROR_QUERY_FAIL=", type(exc).__name__, str(exc))
+              raise SystemExit("KOMPAS could not reopen generated DWG")
+          try: print("REOPEN_DWG_TYPE=", reopened.GetDocumentType())
+          except Exception as exc: print("REOPEN_DWG_TYPE_WARN=", type(exc).__name__, str(exc))
+
+          ok_rt = reopened.SaveAs(str(rt))
+          print("ROUNDTRIP_DXF_SAVE=", ok_rt)
+          print("ROUNDTRIP_DXF_EXISTS=", rt.exists())
+          print("ROUNDTRIP_DXF_SIZE=", rt.stat().st_size if rt.exists() else -1)
+
+          if rt.exists() and rt.stat().st_size:
+              print("ROUNDTRIP_DXF_SHA256=", hashlib.sha256(rt.read_bytes()).hexdigest())
+
+          try:
+              reopened.Close(1)
+          except Exception as exc:
+              print("CLOSE_DWG_WARN=", type(exc).__name__, str(exc))
+
+          try: app.Quit()
+          except Exception as exc: print("QUIT_WARN=", type(exc).__name__, str(exc))
+
+          print("RESULT=PASS_NATIVE_KOMPAS_DWG_SAVE_REOPEN")
+          PY
+
+      - name: Binary and structural verification
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test -s output/952251_graphics.dwg
+          head -c 6 output/952251_graphics.dwg | tee evidence/dwg-signature.txt
+          grep -q '^AC10' evidence/dwg-signature.txt
+          file output/952251_graphics.dwg | tee evidence/dwg-file-type.txt
+          sha256sum output/952251_graphics.dwg | tee evidence/dwg-sha256.txt
+          test "$(sha256sum output/952251_graphics.dwg | awk '{print $1}')" != \
+               "$(sha256sum input/952251_graphics_final.dxf | awk '{print $1}')"
+          grep -q '^RESULT=PASS_NATIVE_KOMPAS_DWG_SAVE_REOPEN$' evidence/kompas-convert.log
+
+          python3 - <<'PY' | tee evidence/structural-check.txt
+          from pathlib import Path
+          from collections import Counter
+          import ezdxf
+
+          src = Path("input/952251_graphics_final.dxf")
+          rt = Path("evidence/952251_roundtrip.dxf")
+
+          sdoc = ezdxf.readfile(src)
+          sc = Counter(e.dxftype() for e in sdoc.modelspace())
+          print("SOURCE_COUNTS=", dict(sc))
+          if sc["CIRCLE"] != 52 or sc["LINE"] != 68 or sc["LWPOLYLINE"] != 8 or sc["TEXT"] != 8:
+              raise SystemExit("unexpected source entity counts")
+
+          if not rt.exists() or rt.stat().st_size == 0:
+              raise SystemExit("round-trip DXF missing")
+
+          rdoc = ezdxf.readfile(rt)
+          rc = Counter(e.dxftype() for e in rdoc.modelspace())
+          print("ROUNDTRIP_COUNTS=", dict(rc))
+          print("TOTAL_SOURCE=", sum(sc.values()))
+          print("TOTAL_ROUNDTRIP=", sum(rc.values()))
+          if sum(rc.values()) < 100:
+              raise SystemExit("too few entities after DWG round-trip")
+          print("RESULT=PASS_STRUCTURAL_ROUNDTRIP")
+          PY
+
+      - name: Prepare final named DWG
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cp output/952251_graphics.dwg "output/952251_Графическая_часть.dwg"
+          test -s "output/952251_Графическая_часть.dwg"
+          head -c 6 "output/952251_Графическая_часть.dwg" | grep -q '^AC10'
+
+      - name: Upload verified DWG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 952251-native-dwg
+          if-no-files-found: error
+          path: |
+            output/952251_Графическая_часть.dwg
+            evidence/dwg-signature.txt
+            evidence/dwg-file-type.txt
+            evidence/dwg-sha256.txt
+            evidence/structural-check.txt
+            evidence/kompas-convert.log
