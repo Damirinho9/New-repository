@@ -110,25 +110,46 @@ def add_transmission(mates, p1, p2, name, motion1, motion2, scale1, scale2,
           flush=True)
     return t
 
-def euler(part):
+def placement_matrix(part):
     pl=req(part.GetPlacement(), "placement")
+    errors=[]
     try:
-        v=pl.GetEulerAngles()
-        if isinstance(v,(list,tuple)) and len(v)>=3:
-            return tuple(float(x) for x in v[:3])
-    except Exception:
-        pass
+        v=pl.GetMatrix3D()
+        if v is not None:
+            a=tuple(round(float(x),12) for x in v)
+            if len(a)==16:
+                return a
+    except Exception as e:
+        errors.append(("GetMatrix3D",repr(e)))
+    try:
+        # In KsAPI GetSummMatrix is called on the containing part and takes
+        # the component as an argument. For inserted components the local
+        # placement matrix above is preferred; this fallback is diagnostic.
+        v=part.GetSummMatrix(part)
+        if v is not None:
+            a=tuple(round(float(x),12) for x in v)
+            if len(a)==16:
+                return a
+    except Exception as e:
+        errors.append(("GetSummMatrix",repr(e)))
+    print("PLACEMENT_MATRIX_ERROR",part.GetFileName(),errors,flush=True)
     return None
 
-def origin(part):
-    pl=req(part.GetPlacement(), "placement")
-    try:
-        v=pl.GetOrigin()
-        if isinstance(v,(list,tuple)) and len(v)>=3:
-            return tuple(float(x) for x in v[:3])
-    except Exception:
-        pass
-    return None
+def matrix_z_candidates(m):
+    if not m or len(m)!=16:
+        return None
+    # KOMPAS SDK documents a 4x4 row-serialized matrix. We log both common
+    # orientation conventions; the delta itself is used only after the matrix
+    # has proved to be readable.
+    return (
+        math.degrees(math.atan2(m[4],m[0])),
+        math.degrees(math.atan2(m[1],m[0])),
+    )
+
+def matrix_translation_candidates(m):
+    if not m or len(m)!=16:
+        return None
+    return ((m[3],m[7],m[11]),(m[12],m[13],m[14]))
 
 def move_test(d3, parts):
     pos=req(d3.GetComponentPositioner(),"positioner")
@@ -140,9 +161,11 @@ def move_test(d3, parts):
     carrier=parts["7338048_Водило_8.m3d"]
     rack=parts["7338048_Рейка_6_m4.m3d"]
 
-    before={k:(euler(v),origin(v)) for k,v in {
-        "gear2":gear,"wheel4":wheel4,"pin10":pin10,"wheel3":wheel3,"carrier":carrier,"rack":rack}.items()}
-    print("MOVE_BEFORE", before, flush=True)
+    tracked={"gear2":gear,"wheel4":wheel4,"pin10":pin10,"wheel3":wheel3,"carrier":carrier,"rack":rack}
+    before={k:placement_matrix(v) for k,v in tracked.items()}
+    for k,m in before.items():
+        print("MOVE_BEFORE_MATRIX",k,m,"Z",matrix_z_candidates(m),"T",matrix_translation_candidates(m),flush=True)
+    req(all(m is not None for m in before.values()),"cannot read component placement matrices")
 
     req(pos.InitAxis(obj(shaft,c3d.o3d_axisOZ)), "positioner axis")
     # Official SDK Positioner_Type: pnRotate = 1.
@@ -156,12 +179,18 @@ def move_test(d3, parts):
     try: d3.RebuildDocument()
     except Exception: pass
 
-    after={k:(euler(v),origin(v)) for k,v in {
-        "gear2":gear,"wheel4":wheel4,"pin10":pin10,"wheel3":wheel3,"carrier":carrier,"rack":rack}.items()}
-    print("MOVE_AFTER", after, flush=True)
-    changed=sum(before[k]!=after[k] for k in before)
-    req(changed>=2, f"movement did not propagate, changed={changed}")
-    print("MOVE_PROPAGATION_OK changed",changed,flush=True)
+    after={k:placement_matrix(v) for k,v in tracked.items()}
+    changed_names=[]
+    for k,m in after.items():
+        print("MOVE_AFTER_MATRIX",k,m,"Z",matrix_z_candidates(m),"T",matrix_translation_candidates(m),flush=True)
+        if before[k] != m:
+            changed_names.append(k)
+    print("MOVE_CHANGED",changed_names,flush=True)
+    req("gear2" in changed_names, f"leading gear did not change: {changed_names}")
+    req(len(changed_names)>=2, f"movement did not propagate, changed={changed_names}")
+    req(any(k in changed_names for k in ("wheel4","pin10","wheel3","carrier","rack")),
+        f"no dependent component changed: {changed_names}")
+    print("MOVE_PROPAGATION_OK",changed_names,flush=True)
 
 def main():
     copy_clean()
