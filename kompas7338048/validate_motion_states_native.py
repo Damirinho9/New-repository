@@ -87,11 +87,20 @@ for phi in [15.,30.,45.,60.,75.,90.]:
       "guide7":principal(phi),
       "rack6":principal(phi),
     }
-    expected_slide=R*math.radians(theta)
-    net=slide-R*math.radians(phi)
-    expected_net=R*math.radians(theta-phi)
+    # The rack slides inside a guide which rotates with the carrier.
+    # Therefore the measured rack-to-guide translation is the actual extension:
+    # u = r*(theta_input - phi_carrier).
+    # r*theta_input is the total pitch-line path and decomposes into
+    # carrier wrap r*phi plus the rack extension u.
+    total_pitch_path=R*math.radians(theta)
+    carrier_wrap=R*math.radians(phi)
+    expected_slide=R*math.radians(theta-phi)
+    net=slide
+    expected_net=expected_slide
     rec={"carrier_deg":phi,"input_deg":theta,"measured_deg":measured,
-         "expected_deg":expected,"rack_slide_mm":slide,"expected_slide_mm":expected_slide,
+         "expected_deg":expected,
+         "total_pitch_path_mm":total_pitch_path,"carrier_wrap_mm":carrier_wrap,
+         "rack_slide_mm":slide,"expected_slide_mm":expected_slide,
          "net_extension_mm":net,"expected_net_extension_mm":expected_net}
     print("STATE",json.dumps(rec,ensure_ascii=False),flush=True)
     for k,v in expected.items():
@@ -101,5 +110,8 @@ for phi in [15.,30.,45.,60.,75.,90.]:
     results.append(rec)
     doc.Close(c.kdDoNotSaveChanges)
 
-req(abs(results[-1]["net_extension_mm"]-45.0294947014537)<=0.25,"final net extension")
+req(abs(results[-1]["rack_slide_mm"]-45.0294947014537)<=0.25,"final rack extension")
+req(abs(results[-1]["total_pitch_path_mm"]-
+        (results[-1]["carrier_wrap_mm"]+results[-1]["rack_slide_mm"]))<=0.25,
+    "pitch path decomposition")
 print("RESULT=7338048_NATIVE_6_STATE_NUMERIC_PASS",flush=True)
