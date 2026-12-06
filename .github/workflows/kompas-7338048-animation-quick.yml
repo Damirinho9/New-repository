@@ -1,0 +1,139 @@
+name: KOMPAS 7338048 animation API quick probe
+
+on:
+  push:
+    branches: [kompas-7338048-animation-native]
+    paths:
+      - 'kompas7338048/animation-quick-trigger.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install official KOMPAS Study v25 + SDK
+        shell: bash
+        run: |
+          set -euxo pipefail
+          MIRROR=""
+          for m in "https://mirror.math.princeton.edu/pub/ubuntu" "https://mirrors.edge.kernel.org/ubuntu" "https://ftp.osuosl.org/pub/ubuntu" "https://archive.ubuntu.com/ubuntu"; do
+            if curl -LfsS --connect-timeout 5 --max-time 12 "$m/dists/noble/InRelease" -o /tmp/inrelease; then
+              MIRROR="$m"; break
+            fi
+          done
+          test -n "$MIRROR"
+          sudo tee /etc/apt/sources.list.d/ubuntu.sources >/dev/null <<EOF
+          Types: deb
+          URIs: $MIRROR
+          Suites: noble noble-updates noble-backports noble-security
+          Components: main restricted universe multiverse
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+          sudo rm -f /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/ascon*.list || true
+          sudo apt-get clean
+          sudo apt-get -o Acquire::Retries=8 update
+          sudo apt-get -o Acquire::Retries=8 install -y --no-install-recommends curl ca-certificates dbus dbus-x11 procps unzip tigervnc-standalone-server openbox xdotool x11-utils scrot libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0 libxcb-cursor0 libxcb-ewmh2 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-util1 libxcb-xinerama0 libxkbcommon-x11-0 libxcb-composite0 libxcb-shape0 libxv1 libopengl0 libglu1-mesa
+          echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
+          echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get -o Acquire::Retries=8 update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=8 install -y --no-install-recommends ascon-kompas-study-v25 ascon-kompas-sdk-v25 ascon-kompas3d-v25
+
+      - name: Download known-good native CAD artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euxo pipefail
+          curl -L --fail-with-body             -H "Authorization: Bearer $GH_TOKEN"             -H "Accept: application/vnd.github+json"             -H "X-GitHub-Api-Version: 2022-11-28"             -o /tmp/native-artifact.zip             "https://api.github.com/repos/Damirinho9/New-repository/actions/artifacts/15990354733/zip"
+          unzip -q /tmp/native-artifact.zip -d /tmp/native-artifact
+          test -s /tmp/native-artifact/native7338048/7338048_Механизм_Сборка.a3d
+          rm -rf native7338048
+          cp -a /tmp/native-artifact/native7338048 ./native7338048
+
+      - name: Start KOMPAS and probe animation APIs
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p logs animation7338048_probe "$RUNNER_TEMP/xdg" "$RUNNER_TEMP/home"
+          chmod 700 "$RUNNER_TEMP/xdg"
+          BIN=/opt/ascon/kompas3d-v25/Bin
+          export HOME="$RUNNER_TEMP/home"
+          export XDG_CONFIG_HOME="$HOME/.config"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          export PYTHONPATH="$BIN"
+          export PYTHONIOENCODING=utf-8
+          export QT_QPA_PLATFORM=xcb
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export LD_LIBRARY_PATH="$BIN"
+          unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy || true
+
+          mkdir -p "$XDG_CONFIG_HOME/ascon/KOMPAS-3D Study/25" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D/25"
+          RES=$(find "$BIN" -type f -name QtResources.bin -print -quit || true)
+          if [ -n "$RES" ]; then
+            cp -f "$RES" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D Study/25/QtResources.bin" || true
+            cp -f "$RES" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D/25/QtResources.bin" || true
+          fi
+
+          Xtigervnc :99 -geometry 1920x1080 -depth 24 -SecurityTypes None -localhost yes -rfbport 5999 >logs/xvnc.out 2>logs/xvnc.err &
+          XV=$!
+          sleep 3
+          export DISPLAY=:99
+          openbox >logs/openbox.out 2>logs/openbox.err &
+          OB=$!
+          sleep 2
+          dbus-run-session -- env HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" DISPLAY=:99 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 LD_LIBRARY_PATH="$BIN" "$BIN/kStudy" -automation >logs/study.out 2>logs/study.err &
+          sleep 3
+          KP=$(pgrep -x kStudy | head -1 || true)
+          test -n "$KP"
+          trap 'kill "$KP" "$OB" "$XV" 2>/dev/null || true' EXIT
+
+          LIC=""
+          for i in $(seq 1 35); do
+            LIC=$(xdotool search --onlyvisible --name 'ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ' 2>/dev/null | head -1 || true)
+            [ -n "$LIC" ] && break
+            sleep 1
+          done
+          if [ -n "$LIC" ]; then
+            xdotool windowactivate "$LIC" 2>/dev/null || true
+            xdotool mousemove --window "$LIC" 420 630
+            xdotool click 1
+            sleep 4
+          fi
+
+          ready=0
+          for i in $(seq 1 60); do
+            if timeout 5 python3 -c 'import ksapi; a=ksapi.GetKompas(); assert a is not None; print(a.GetApplicationName(True), a.GetBuildNumber())' >>logs/api-probe.txt 2>&1; then
+              ready=1; break
+            fi
+            sleep 1
+          done
+          test "$ready" = 1
+
+          dpkg -l | grep -i ascon | tee logs/ascon-packages.txt || true
+          apt-cache search ascon | tee logs/ascon-apt-search.txt || true
+          apt-cache search kompas | tee -a logs/ascon-apt-search.txt || true
+          find /opt/ascon -type f \( -iname '*animat*' -o -iname '*.rtw' -o -iname '*motion*' -o -iname '*mechanic*' -o -iname '*kinematic*' \) -print | tee logs/ascon-animation-files.txt || true
+          xdotool search --onlyvisible --name . 2>/dev/null | while read wid; do
+            echo -n "$wid " >> logs/gui-windows.txt
+            xdotool getwindowname "$wid" >> logs/gui-windows.txt 2>/dev/null || true
+          done
+          scrot logs/kompas-quick-probe.png || true
+
+          timeout 90 python3 -u kompas7338048/probe_animation_deep.py | tee logs/probe-animation-deep.txt
+          grep -q 'RESULT=7338048_ANIMATION_DEEP_PROBE_PASS' logs/probe-animation-deep.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7338048-animation-api-quick-probe
+          path: |
+            animation7338048_probe/
+            logs/
+          if-no-files-found: warn
