@@ -45,16 +45,47 @@ if found is None:
 
 print("FOUND",found.GetLibraryName(),found.GetFullPath(),flush=True)
 print("METHODS",[x for x in dir(found) if not x.startswith("_")],flush=True)
+print("STATE_BEFORE",
+      "attach",found.IsAttach(),
+      "enable",found.IsEnable(),
+      "executable",found.IsExecutable(),
+      "autostart",found.GetAutoStartStatus(),
+      flush=True)
+
+# Official KOMPAS library lifecycle: registered -> attached -> command execution.
+try:
+    ar=found.SetAttach(True)
+    print("SET_ATTACH",ar,flush=True)
+except Exception as e:
+    print("SET_ATTACH_ERR",repr(e),flush=True)
+for _ in range(80):
+    try: app.PumpWaitingMessages()
+    except Exception: pass
+    if found.IsAttach():
+        break
+    time.sleep(.05)
+
+print("STATE_ATTACHED",
+      "attach",found.IsAttach(),
+      "enable",found.IsEnable(),
+      "executable",found.IsExecutable(),
+      "autostart",found.GetAutoStartStatus(),
+      flush=True)
+if LOG.exists():
+    print("LOAD_LOG\n"+LOG.read_text(errors="replace"),flush=True)
+if not found.IsAttach():
+    raise RuntimeError("native AVI library registered but could not be attached")
 
 executed=False
-for args in [(1,None,False),(1,False,None),(0,None,False),(0,False,None)]:
+# KsAPI signature is Execute(command, post, externalInterface).
+for cmd in (1,0):
     try:
-        r=found.Execute(*args)
-        print("EXECUTE",args,r,flush=True)
+        r=found.Execute(cmd, False, None)
+        print("EXECUTE",cmd,r,flush=True)
     except Exception as e:
-        print("EXEC_ERR",args,repr(e),flush=True)
+        print("EXEC_ERR",cmd,repr(e),flush=True)
         continue
-    for _ in range(120):
+    for _ in range(240):
         try: app.PumpWaitingMessages()
         except Exception: pass
         if PASS.exists() or ERR.exists(): break
