@@ -1,0 +1,59 @@
+name: KOMPAS 7338048 official full-package animation probe
+
+on:
+  push:
+    branches: [kompas-7338048-animation-native]
+    paths:
+      - 'kompas7338048/animation-full-package-trigger.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe official ASCON full Study package
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p logs
+          MIRROR=""
+          for m in "https://mirror.math.princeton.edu/pub/ubuntu" "https://mirrors.edge.kernel.org/ubuntu" "https://ftp.osuosl.org/pub/ubuntu" "https://archive.ubuntu.com/ubuntu"; do
+            if curl -LfsS --connect-timeout 5 --max-time 12 "$m/dists/noble/InRelease" -o /tmp/inrelease; then MIRROR="$m"; break; fi
+          done
+          test -n "$MIRROR"
+          sudo tee /etc/apt/sources.list.d/ubuntu.sources >/dev/null <<EOF
+          Types: deb
+          URIs: $MIRROR
+          Suites: noble noble-updates noble-backports noble-security
+          Components: main restricted universe multiverse
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+          sudo rm -f /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/ascon*.list || true
+          sudo apt-get clean
+          sudo apt-get -o Acquire::Retries=8 update
+          sudo apt-get -o Acquire::Retries=8 install -y --no-install-recommends curl ca-certificates desktop-file-utils
+          echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
+          echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get -o Acquire::Retries=8 update
+
+          apt-cache show ascon-kompas3d-study-v25-full | tee logs/full-package-show.txt
+          apt-cache depends ascon-kompas3d-study-v25-full | tee logs/full-package-depends.txt
+
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=8 install -y ascon-kompas3d-study-v25-full
+          dpkg -l | grep -i ascon | tee logs/ascon-full-installed.txt
+
+          find /opt/ascon -type f \( -iname '*animat*' -o -iname '*.rtw' -o -iname '*motion*' -o -iname '*mechanic*' -o -iname '*kinematic*' \) -print | tee logs/full-animation-files.txt || true
+          find /opt/ascon/kompas3d-v25/Libs -maxdepth 3 -type f -print | sort | tee logs/full-libs-tree.txt || true
+          echo "RESULT=7338048_FULL_PACKAGE_PROBE_PASS" | tee logs/result.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7338048-full-package-animation-probe
+          path: logs/
+          if-no-files-found: warn
