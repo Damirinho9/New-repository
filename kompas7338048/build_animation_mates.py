@@ -102,7 +102,7 @@ def add_rl(name,rot_part,lin_part,radius_mm,dir1=True,dir2=False):
     tr.SetMotionType1(c3d.ksMMotionRotation)
     tr.SetMotionType2(c3d.ksMMotionLinear)
     tr.SetRotationAxis1(req(rot_part.GetDefaultObject(c3d.o3d_axisOZ),f"{name} axis1"))
-    tr.SetTrajectory2(req(lin_part.GetDefaultObject(c3d.o3d_axisOX),f"{name} trajectory2"))
+    tr.SetTrajectory2(req(guide7.GetDefaultObject(c3d.o3d_axisOX),f"{name} trajectory2"))
     # KOMPAS v25 help: rotation-linear ratio 1:R means one revolution
     # produces 2*pi*R mm of linear travel.
     req(tr.SetScale(1.0,float(radius_mm)),f"{name} scale")
