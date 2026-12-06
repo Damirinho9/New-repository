@@ -58,16 +58,10 @@ add_mate(c3d.mc_Concentric,
          wheel3.GetDefaultObject(c3d.o3d_axisOZ),
          shaft1.GetDefaultObject(c3d.o3d_axisOZ),
          "TMM_Колесо3_соосность_Вал1")
-add_mate(c3d.mc_Parallel,
+add_mate(c3d.mc_Concentric,
          wheel4.GetDefaultObject(c3d.o3d_axisOZ),
          shaft5.GetDefaultObject(c3d.o3d_axisOZ),
-         "TMM_Колесо4_ось_параллельна_Валу5")
-q_axis_distance = add_mate(c3d.mc_Distance,
-         wheel4.GetDefaultObject(c3d.o3d_axisOZ),
-         shaft5.GetDefaultObject(c3d.o3d_axisOZ),
-         "TMM_Колесо4_ось_на_Валу5")
-q_axis_distance.SetParamValue(0.0)
-req(q_axis_distance.Update(),"wheel4 shaft5 zero axis distance")
+         "TMM_Колесо4_соосность_Вал5")
 
 # Rigid relationships required by the method.
 add_mate(c3d.mc_Dependent,pinion10,wheel4,"TMM_Шестерня10_жестко_с_Колесом4")
@@ -84,7 +78,7 @@ add_mate(c3d.mc_Coincidence,
          guide7.GetDefaultObject(c3d.o3d_planeXOZ),
          "TMM_Рейка_Направляющая_XZ")
 
-req(mates.GetCount()>=12,f"mate count after chain {mates.GetCount()}")
+req(mates.GetCount()>=11,f"mate count after chain {mates.GetCount()}")
 req(top.RebuildModel(True),"rebuild full motion chain")
 req(doc.SaveAs(str(assy)),"save full motion chain")
 native_gate(assy)
@@ -110,9 +104,7 @@ print("REOPEN_MATES",json.dumps(records,ensure_ascii=False),flush=True)
 req(counts.get(c3d.mc_Transmission,0)>=3,"missing transmissions")
 req(counts.get(c3d.mc_Dependent,0)>=3,"missing dependent mates")
 req(counts.get(c3d.mc_Coincidence,0)>=2,"missing rack guide mates")
-req(counts.get(c3d.mc_Concentric,0)>=2,"missing central shaft concentric mates")
-req(counts.get(c3d.mc_Parallel,0)>=1,"missing wheel4 shaft parallel mate")
-req(counts.get(c3d.mc_Distance,0)>=1,"missing wheel4 shaft zero-distance mate")
+req(counts.get(c3d.mc_Concentric,0)>=3,"missing shaft concentric mates")
 req(all(x["valid"] for x in records),"one or more mates invalid")
 
 def snap(part,label):
