@@ -140,6 +140,12 @@ jobs:
           grep -q 'RESULT=7338048_NATIVE_MOTION_NUMERIC_PASS' logs/complete-motion-chain.txt
           grep -q 'RESULT=7338048_FULL_NATIVE_MOTION_CHAIN_PROBE_PASS' logs/complete-motion-chain.txt
 
+          timeout 180 python3 -u kompas7338048/validate_motion_states.py | tee logs/validate-motion-states.txt
+          grep -q 'RESULT=7338048_NATIVE_7_STATES_PASS' logs/validate-motion-states.txt
+
+          timeout 90 python3 -u kompas7338048/finalize_animation_assembly.py | tee logs/finalize-animation-assembly.txt
+          grep -q 'RESULT=7338048_FINAL_NATIVE_MATED_A3D_PASS' logs/finalize-animation-assembly.txt
+
           timeout 90 python3 -u kompas7338048/verify_animation_portability.py | tee logs/verify-animation-portability.txt
           grep -q 'RESULT=7338048_ANIMATION_PORTABILITY_PASS' logs/verify-animation-portability.txt
 
