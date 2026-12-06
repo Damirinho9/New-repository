@@ -1,1 +1,1 @@
-native-avi-kit-config-r2
+native-avi-kit-config-manual-start-r3
