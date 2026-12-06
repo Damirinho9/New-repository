@@ -1,1 +1,1 @@
-manifest-schema-r2
+manifest-schema-plugins-r3
