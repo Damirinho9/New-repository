@@ -129,8 +129,14 @@ for i in range(count):
     details.append(rec)
 print("MATE_NAMES",names,flush=True)
 print("MATE_DETAILS",json.dumps(details,ensure_ascii=False),flush=True)
-req("TMM_Первая_ступень_25_18" in names,"first RR mate missing")
-req("TMM_Вторая_ступень_27_59" in names,"second RR mate missing")
+rr = [d for d in details if d.get("type") == c3d.mc_Transmission and d.get("motion1") == c3d.ksMMotionRotation and d.get("motion2") == c3d.ksMMotionRotation]
+def has_rr(a,b):
+    for d in rr:
+        if abs(float(d.get("scale1",0))-a) < 1e-9 and abs(float(d.get("scale2",0))-b) < 1e-9 and d.get("axis1") and d.get("axis2") and d.get("direction1") != d.get("direction2"):
+            return True
+    return False
+req(has_rr(25.0,18.0),"first RR mate missing after reopen")
+req(has_rr(27.0,59.0),"second RR mate missing after reopen")
 rd.Close(c.kdDoNotSaveChanges)
 
 manifest={
