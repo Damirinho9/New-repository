@@ -1,0 +1,334 @@
+name: onec-7349039-autocalc-fix
+on:
+  push:
+    branches: [onec-7349039-autocalc-fix]
+    paths:
+      - '.github/workflows/onec-7349039-autocalc-fix.yml'
+      - 'onec-7349039/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  autocalc-fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate FIX XML with managed forms
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/cc-1c-skills"
+          git clone --quiet https://github.com/Nikolay-Shirokov/cc-1c-skills.git "$tools"
+          git -C "$tools" checkout --quiet 4fc37e1f992057847228a69837337bd3c141c059
+          python -m pip install -q lxml pillow
+          src="$RUNNER_TEMP/vistell-fix-xml"
+          python onec-7349039/generate_fix.py "$tools" "$src"
+          echo "TOOLS=$tools" >> "$GITHUB_ENV"
+          echo "SRC=$src" >> "$GITHUB_ENV"
+
+      - name: Static XML and managed form validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$SRC/Configuration.xml"
+          for f in \
+            Documents/ЗаявкаНаМатериалы.xml \
+            Documents/ЗаказПоставщику.xml \
+            Documents/ПоступлениеМатериалов.xml \
+            Documents/КорректировкаОстатков.xml \
+            Documents/ЗаявкаНаМатериалы/Forms/ФормаДокумента/Ext/Form.xml \
+            Documents/ЗаказПоставщику/Forms/ФормаДокумента/Ext/Form.xml \
+            Documents/ПоступлениеМатериалов/Forms/ФормаДокумента/Ext/Form.xml \
+            Documents/КорректировкаОстатков/Forms/ФормаДокумента/Ext/Form.xml; do
+            test -s "$SRC/$f" || { echo "STATIC_MISSING=$f"; exit 1; }
+          done
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from lxml import etree
+          src=Path(os.environ["SRC"])
+          files=list(src.rglob("*.xml"))
+          for p in files:
+              etree.parse(str(p))
+          print(f"STATIC_XML_VALID=PASS;FILES={len(files)}")
+          PY
+          for d in ЗаявкаНаМатериалы ЗаказПоставщику ПоступлениеМатериалов КорректировкаОстатков; do
+            pwsh -NoProfile -File "$TOOLS/.claude/skills/form-validate/scripts/form-validate.ps1" \
+              -FormPath "$SRC/Documents/$d/Forms/ФормаДокумента/Ext/Form.xml"
+          done
+
+      - name: Pull native 1C platform images
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull logobobah/onec-server11_xvfb:8.3.27.1508
+          docker pull logobobah/onec-client-xorgxrdp-lxde:8.3.27.1508
+          cat > "$RUNNER_TEMP/Dockerfile.client" <<'EOF'
+          FROM logobobah/onec-client-xorgxrdp-lxde:8.3.27.1508
+          RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq scrot xdotool
+          EOF
+          docker build -q -t vistell-fix-client -f "$RUNNER_TEMP/Dockerfile.client" "$RUNNER_TEMP"
+
+      - name: Create native FIX infobase and check configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/vistell-fix-native"
+          out="$GITHUB_WORKSPACE/onec-7349039/fix-output"
+          rm -rf "$work" "$out"
+          mkdir -p "$work/data" "$work/db" "$work/tmp" "$work/restore-data" "$work/restored-db" "$out/screenshots"
+          chmod -R 777 "$work" "$out"
+          echo "WORK=$work" >> "$GITHUB_ENV"
+          echo "OUT=$out" >> "$GITHUB_ENV"
+          docker run --rm --entrypoint /bin/bash \
+            -v "$SRC:/src:ro" -v "$work:/work" -v "$out:/out" \
+            logobobah/onec-server11_xvfb:8.3.27.1508 -lc '
+              set -euo pipefail
+              IBCMD=/opt/1cv8/x86_64/8.3.27.1508/ibcmd
+              "$IBCMD" --version 2>&1 | tee /out/platform.txt || true
+              "$IBCMD" infobase create --data=/work/data --db-path=/work/db \
+                --create-database --import=/src --apply --force 2>&1 | tee /out/01-create-import.log
+              "$IBCMD" infobase config check --data=/work/data --db-path=/work/db \
+                2>&1 | tee /out/02-config-check.log
+              test -s /work/db/1Cv8.1CD
+            '
+
+      - name: Start native FIX server
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name vistell-fix-ibsrv --network host \
+            --entrypoint /opt/1cv8/x86_64/8.3.27.1508/ibsrv \
+            -v "$WORK:/work" logobobah/onec-server11_xvfb:8.3.27.1508 \
+            --data=/work/data --db-path=/work/db >/dev/null
+          for i in $(seq 1 60); do
+            docker logs vistell-fix-ibsrv 2>&1 | tee "$OUT/03-ibsrv.log" | grep -qi ready && break
+            docker inspect -f '{{.State.Running}}' vistell-fix-ibsrv 2>/dev/null | grep -q true || { docker logs vistell-fix-ibsrv; exit 1; }
+            sleep 2
+          done
+
+      - name: Seed corrected demo data
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f "$WORK/tmp/7349039-seed-fix.ok"
+          docker run --rm --network host --entrypoint /bin/bash \
+            -v "$WORK/tmp:/tmp" vistell-fix-client -lc '
+              set -euo pipefail
+              export HOME=/tmp/home-seed-fix; mkdir -p "$HOME"; export DISPLAY=:99
+              Xvfb :99 -screen 0 1440x900x24 >/tmp/xvfb-seed-fix.log 2>&1 & xp=$!; sleep 2
+              C=/opt/1cv8/x86_64/8.3.27.1508/1cv8c
+              timeout 240s "$C" ENTERPRISE "/WShttp://127.0.0.1:8314" /Cseed-autocalc \
+                /DisableStartupDialogs /DisableStartupMessages /Out/tmp/seed-fix.log || true
+              kill "$xp" >/dev/null 2>&1 || true
+              test -s /tmp/7349039-seed-fix.ok
+              cat /tmp/7349039-seed-fix.ok
+              grep -q "SEED_AUTOCALC_DONE" /tmp/7349039-seed-fix.ok
+              chmod -R a+rwX /tmp 2>/dev/null || true
+            '
+          cp "$WORK/tmp/7349039-seed-fix.ok" "$OUT/04-seed-fix.txt"
+          cp "$WORK/tmp/seed-fix.log" "$OUT/04-seed-fix-client.log" 2>/dev/null || true
+
+      - name: Verify 15 automatic-calculation scenarios
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f "$WORK/tmp/7349039-verify-fix.ok"
+          docker run --rm --network host --entrypoint /bin/bash \
+            -v "$WORK/tmp:/tmp" vistell-fix-client -lc '
+              set -euo pipefail
+              export HOME=/tmp/home-verify-fix; mkdir -p "$HOME"; export DISPLAY=:98
+              Xvfb :98 -screen 0 1440x900x24 >/tmp/xvfb-verify-fix.log 2>&1 & xp=$!; sleep 2
+              C=/opt/1cv8/x86_64/8.3.27.1508/1cv8c
+              timeout 300s "$C" ENTERPRISE "/WShttp://127.0.0.1:8314" /Cverify-autocalc \
+                /DisableStartupDialogs /DisableStartupMessages /Out/tmp/verify-fix.log || true
+              kill "$xp" >/dev/null 2>&1 || true
+              test -s /tmp/7349039-verify-fix.ok
+              cat /tmp/7349039-verify-fix.ok
+              chmod -R a+rwX /tmp 2>/dev/null || true
+            '
+          cp "$WORK/tmp/7349039-verify-fix.ok" "$OUT/05-autocalc-acceptance.txt"
+          cp "$WORK/tmp/verify-fix.log" "$OUT/05-autocalc-client.log" 2>/dev/null || true
+          markers=(
+            TEST_REQUEST_AUTO_STOCK TEST_REQUEST_AUTO_MINIMUM TEST_REQUEST_AUTO_DEFICIT TEST_REQUEST_RECALC
+            TEST_ORDER_THREE_REQUESTS TEST_ORDER_AUTO_FILL TEST_ORDER_AGGREGATION TEST_ORDER_AUTO_QUANTITY TEST_ORDER_AUTO_SUM
+            TEST_RECEIPT_FROM_ORDER TEST_RECEIPT_DISCREPANCY TEST_ADJUSTMENT_AUTO_BEFORE TEST_ADJUSTMENT_AUTO_DELTA
+            TEST_NEGATIVE_BALANCE TEST_DEFICIT_REPORT
+          )
+          for marker in "${markers[@]}"; do
+            grep -q "$marker=PASS" "$OUT/05-autocalc-acceptance.txt" || {
+              echo "MISSING_MARKER=$marker"
+              cat "$OUT/05-autocalc-acceptance.txt"
+              exit 1
+            }
+          done
+          printf '%s\n' "AUTOCALC_TESTS=15/15" > "$OUT/fix-status.txt"
+
+      - name: Capture real corrected 1C GUI
+        shell: bash
+        run: |
+          set -euo pipefail
+          capture_one() {
+            param="$1"; file="$2"; disp="$3"; wait="$4"; click_report="${5:-0}"
+            docker run --rm --network host --entrypoint /bin/bash \
+              -v "$WORK/tmp:/tmp" vistell-fix-client -lc "
+                set -euo pipefail
+                export HOME=/tmp/home-$param; mkdir -p \"\$HOME\"; export DISPLAY=:$disp
+                Xvfb :$disp -screen 0 1440x900x24 >/tmp/xvfb-$param.log 2>&1 & xp=\$!; sleep 2
+                C=/opt/1cv8/x86_64/8.3.27.1508/1cv8c
+                \"\$C\" ENTERPRISE \"/WShttp://127.0.0.1:8314\" \"/C$param\" \
+                  /DisableStartupDialogs /DisableStartupMessages \"/Out/tmp/$param.log\" &
+                p=\$!; sleep $wait
+                if [ "$click_report" = "1" ]; then
+                  xdotool mousemove 505 238 click 1
+                  sleep 10
+                fi
+                scrot \"/tmp/$file\"
+                kill \"\$p\" >/dev/null 2>&1 || true
+                pkill -9 -x 1cv8c >/dev/null 2>&1 || true
+                pkill -9 -x 1cv8 >/dev/null 2>&1 || true
+                kill \"\$xp\" >/dev/null 2>&1 || true
+                chmod -R a+rwX /tmp 2>/dev/null || true
+              "
+            cp "$WORK/tmp/$file" "$OUT/screenshots/$file"
+            test -s "$OUT/screenshots/$file"
+            sleep 2
+          }
+          capture_one shot-request-fix 01-request-auto.png 97 18
+          capture_one shot-order-fix 02-order-three-requests.png 96 18
+          capture_one shot-receipt-fix 03-receipt-auto.png 95 18
+          capture_one shot-adjustment-fix 04-adjustment-auto.png 94 18
+          capture_one shot-deficit-report 05-deficit-report.png 93 18 1
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from PIL import Image, ImageStat
+          root=Path(os.environ["OUT"])/"screenshots"
+          bad=[]
+          for p in sorted(root.glob("*.png")):
+              im=Image.open(p).convert("L")
+              mean=ImageStat.Stat(im).mean[0]
+              lo,hi=im.getextrema()
+              print(f"{p.name}: mean={mean:.2f}; range={lo}-{hi}")
+              if hi < 80 or mean < 5:
+                  bad.append(p.name)
+          if bad:
+              raise SystemExit("BLACK_OR_EMPTY="+",".join(bad))
+          PY
+          echo "GUI_FIX_SCREENSHOTS=PASS" >> "$OUT/fix-status.txt"
+
+      - name: Save FIX CF and DT, restore into fresh infobase
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker rm -f vistell-fix-ibsrv >/dev/null 2>&1 || true
+          sleep 2
+          docker run --rm --entrypoint /bin/bash \
+            -v "$WORK:/work" -v "$OUT:/out" \
+            logobobah/onec-server11_xvfb:8.3.27.1508 -lc '
+              set -euo pipefail
+              IBCMD=/opt/1cv8/x86_64/8.3.27.1508/ibcmd
+              "$IBCMD" infobase config save --data=/work/data --db-path=/work/db \
+                /out/7349039_Vistell_ТоварныеЗапасы_FIX.cf 2>&1 | tee /out/06-save-fix-cf.log
+              "$IBCMD" infobase dump --data=/work/data --db-path=/work/db \
+                /out/7349039_Vistell_ТоварныеЗапасы_FIX.dt 2>&1 | tee /out/07-dump-fix-dt.log
+              test -s /out/7349039_Vistell_ТоварныеЗапасы_FIX.cf
+              test -s /out/7349039_Vistell_ТоварныеЗапасы_FIX.dt
+              "$IBCMD" infobase create --data=/work/restore-data --db-path=/work/restored-db \
+                --create-database --restore=/out/7349039_Vistell_ТоварныеЗапасы_FIX.dt \
+                2>&1 | tee /out/08-restore-fix-dt.log
+              "$IBCMD" infobase config check --data=/work/restore-data --db-path=/work/restored-db \
+                2>&1 | tee /out/09-restored-fix-check.log
+              test -s /work/restored-db/1Cv8.1CD
+              sha256sum /out/7349039_Vistell_ТоварныеЗапасы_FIX.cf \
+                /out/7349039_Vistell_ТоварныеЗапасы_FIX.dt | tee /out/fix-sha256.txt
+              chmod -R a+rwX /out /work
+            '
+
+      - name: Re-run 15 tests on restored FIX DT
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name vistell-fix-restored --network host \
+            --entrypoint /opt/1cv8/x86_64/8.3.27.1508/ibsrv \
+            -v "$WORK:/work" logobobah/onec-server11_xvfb:8.3.27.1508 \
+            --data=/work/restore-data --db-path=/work/restored-db >/dev/null
+          for i in $(seq 1 60); do
+            docker logs vistell-fix-restored 2>&1 | grep -qi ready && break
+            sleep 2
+          done
+          rm -f "$WORK/tmp/7349039-verify-fix.ok"
+          docker run --rm --network host --entrypoint /bin/bash \
+            -v "$WORK/tmp:/tmp" vistell-fix-client -lc '
+              set -euo pipefail
+              export HOME=/tmp/home-restored-fix; mkdir -p "$HOME"; export DISPLAY=:92
+              Xvfb :92 -screen 0 1440x900x24 >/tmp/xvfb-restored-fix.log 2>&1 & xp=$!; sleep 2
+              C=/opt/1cv8/x86_64/8.3.27.1508/1cv8c
+              timeout 300s "$C" ENTERPRISE "/WShttp://127.0.0.1:8314" /Cverify-autocalc \
+                /DisableStartupDialogs /DisableStartupMessages /Out/tmp/restored-fix.log || true
+              kill "$xp" >/dev/null 2>&1 || true
+              test -s /tmp/7349039-verify-fix.ok
+              chmod -R a+rwX /tmp 2>/dev/null || true
+            '
+          cp "$WORK/tmp/7349039-verify-fix.ok" "$OUT/10-restored-autocalc-acceptance.txt"
+          for marker in \
+            TEST_REQUEST_AUTO_STOCK TEST_REQUEST_AUTO_MINIMUM TEST_REQUEST_AUTO_DEFICIT TEST_REQUEST_RECALC \
+            TEST_ORDER_THREE_REQUESTS TEST_ORDER_AUTO_FILL TEST_ORDER_AGGREGATION TEST_ORDER_AUTO_QUANTITY TEST_ORDER_AUTO_SUM \
+            TEST_RECEIPT_FROM_ORDER TEST_RECEIPT_DISCREPANCY TEST_ADJUSTMENT_AUTO_BEFORE TEST_ADJUSTMENT_AUTO_DELTA \
+            TEST_NEGATIVE_BALANCE TEST_DEFICIT_REPORT; do
+            grep -q "$marker=PASS" "$OUT/10-restored-autocalc-acceptance.txt" || {
+              echo "RESTORED_MISSING=$marker"
+              cat "$OUT/10-restored-autocalc-acceptance.txt"
+              exit 1
+            }
+          done
+          echo "RESTORED_FIX_AUTOCALC=15/15" >> "$OUT/fix-status.txt"
+          docker rm -f vistell-fix-restored >/dev/null 2>&1 || true
+
+      - name: Package corrected file infobase for defense
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT/Vistell_ТоварныеЗапасы_ИБ"
+          cp -a "$WORK/restored-db/." "$OUT/Vistell_ТоварныеЗапасы_ИБ/"
+          test -s "$OUT/Vistell_ТоварныеЗапасы_ИБ/1Cv8.1CD"
+          (
+            cd "$OUT"
+            zip -qr 7349039_Файловая_ИБ_1С_FIX.zip Vistell_ТоварныеЗапасы_ИБ
+          )
+          unzip -t "$OUT/7349039_Файловая_ИБ_1С_FIX.zip" | tee "$OUT/11-file-db-zip-test.txt"
+          echo "FILE_DB_FIX=PASS" >> "$OUT/fix-status.txt"
+          cat "$OUT/fix-status.txt"
+
+      - name: Cleanup
+        if: always()
+        shell: bash
+        run: |
+          docker rm -f vistell-fix-ibsrv vistell-fix-restored >/dev/null 2>&1 || true
+          sudo chmod -R a+rwX onec-7349039/fix-output 2>/dev/null || true
+
+      - name: Upload FIX native delivery
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7349039-autocalc-fix-delivery
+          path: |
+            onec-7349039/fix-output/7349039_Vistell_ТоварныеЗапасы_FIX.cf
+            onec-7349039/fix-output/7349039_Vistell_ТоварныеЗапасы_FIX.dt
+            onec-7349039/fix-output/7349039_Файловая_ИБ_1С_FIX.zip
+            onec-7349039/fix-output/fix-sha256.txt
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload FIX evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7349039-autocalc-fix-evidence
+          path: onec-7349039/fix-output/
+          if-no-files-found: warn
+          retention-days: 7
