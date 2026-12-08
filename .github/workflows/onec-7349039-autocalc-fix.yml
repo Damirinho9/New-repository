@@ -121,12 +121,23 @@ jobs:
               export HOME=/tmp/home-seed-fix; mkdir -p "$HOME"; export DISPLAY=:99
               Xvfb :99 -screen 0 1440x900x24 >/tmp/xvfb-seed-fix.log 2>&1 & xp=$!; sleep 2
               C=/opt/1cv8/x86_64/8.3.27.1508/1cv8c
-              timeout 90s "$C" ENTERPRISE "/WShttp://127.0.0.1:8314" /Cseed-autocalc \
-                /DisableStartupDialogs /DisableStartupMessages /Out/tmp/seed-fix.log || true
+              "$C" ENTERPRISE "/WShttp://127.0.0.1:8314" /Cseed-autocalc \
+                /DisableStartupDialogs /DisableStartupMessages /Out/tmp/seed-fix.log &
+              p=$!
+              for i in $(seq 1 45); do
+                [ -s /tmp/7349039-seed-fix.ok ] && break
+                kill -0 "$p" >/dev/null 2>&1 || break
+                sleep 2
+              done
+              if [ ! -s /tmp/7349039-seed-fix.ok ]; then
+                scrot /tmp/seed-fix-screen.png 2>/dev/null || true
+              fi
+              kill "$p" >/dev/null 2>&1 || true
               kill "$xp" >/dev/null 2>&1 || true
               chmod -R a+rwX /tmp 2>/dev/null || true
             '
           cp "$WORK/tmp/seed-fix.log" "$OUT/04-seed-fix-client.log" 2>/dev/null || true
+          cp "$WORK/tmp/seed-fix-screen.png" "$OUT/04-seed-fix-screen.png" 2>/dev/null || true
           cp "$WORK/tmp/7349039-seed-fix.ok" "$OUT/04-seed-fix.txt" 2>/dev/null || true
           if [ ! -s "$WORK/tmp/7349039-seed-fix.ok" ]; then
             echo "SEED_MARKER_MISSING"
