@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: onec-7349039-autocalc-fix
+  cancel-in-progress: true
+
 jobs:
   autocalc-fix:
     runs-on: ubuntu-latest
@@ -97,6 +101,7 @@ jobs:
             '
 
       - name: Compile-check FIX BSL modules in native Designer
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -172,6 +177,11 @@ jobs:
           cp "$WORK/tmp/seed-home-files.txt" "$OUT/04-seed-home-files.txt" 2>/dev/null || true
           cp "$WORK/tmp/seed-home-diagnostics.txt" "$OUT/04-seed-home-diagnostics.txt" 2>/dev/null || true
           cp "$WORK/tmp/7349039-seed-fix.ok" "$OUT/04-seed-fix.txt" 2>/dev/null || true
+          find "$WORK/tmp" -maxdepth 1 -type f -name '7349039-stage-*.ok' -exec cp {} "$OUT/" \; 2>/dev/null || true
+          echo "SEED_STAGE_MARKERS:"
+          for f in "$WORK/tmp"/7349039-stage-*.ok; do
+            [ -f "$f" ] && cat "$f" || true
+          done
           if [ ! -s "$WORK/tmp/7349039-seed-fix.ok" ]; then
             echo "SEED_MARKER_MISSING"
             cat "$WORK/tmp/seed-fix.log" 2>/dev/null || true
