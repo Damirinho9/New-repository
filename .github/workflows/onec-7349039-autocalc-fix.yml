@@ -96,6 +96,24 @@ jobs:
               test -s /work/db/1Cv8.1CD
             '
 
+      - name: Compile-check FIX BSL modules in native Designer
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint /bin/bash             -v "$WORK:/work" -v "$OUT:/out"             logobobah/onec-server11_xvfb:8.3.27.1508 -lc '
+              set -u
+              BIN=/opt/1cv8/x86_64/8.3.27.1508
+              ls -la "$BIN" > /out/02b-platform-binaries.txt 2>&1 || true
+              if [ -x "$BIN/1cv8" ]; then
+                timeout 180s "$BIN/1cv8" DESIGNER "/F/work/db" /CheckModules                   /DisableStartupDialogs /Out/out/02b-check-modules.log
+                rc=$?
+                cat /out/02b-check-modules.log 2>/dev/null || true
+                exit $rc
+              fi
+              echo "1cv8 executable not found in server image" | tee /out/02b-check-modules.log
+              exit 0
+            '
+
       - name: Start native FIX server
         shell: bash
         run: |
