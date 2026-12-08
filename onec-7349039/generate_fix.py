@@ -143,7 +143,8 @@ for doc, title in form_titles.items():
         "-JsonPath", project / "forms_fix" / f"{doc}.json",
         "-OutputPath", form_path,
     )
-    module_path = form_path.parent / "Module.bsl"
+    module_path = form_path.parent / "Form" / "Module.bsl"
+    module_path.parent.mkdir(parents=True, exist_ok=True)
     module_path.write_text(
         (project / "form_modules_fix" / f"{doc}.bsl").read_text(encoding="utf-8"),
         encoding="utf-8-sig",
