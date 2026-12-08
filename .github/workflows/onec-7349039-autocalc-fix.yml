@@ -259,8 +259,14 @@ jobs:
                 chmod -R a+rwX /tmp 2>/dev/null || true
               "
             cp "$WORK/tmp/$file" "$OUT/screenshots/$file"
+            cp "$WORK/tmp/$param.log" "$OUT/screenshots/$param.log" 2>/dev/null || true
             test -s "$OUT/screenshots/$file"
-            sleep 2
+            docker exec vistell-fix-ibsrv /opt/1cv8/x86_64/8.3.27.1508/ibcmd --pid=1 session list > "$OUT/screenshots/sessions-$param.txt" 2>&1 || true
+            while read -r sid; do
+              [ -n "$sid" ] || continue
+              docker exec vistell-fix-ibsrv /opt/1cv8/x86_64/8.3.27.1508/ibcmd --pid=1 session terminate --session="$sid" >> "$OUT/screenshots/session-terminate-$param.txt" 2>&1 || true
+            done < <(sed -nE 's/^[[:space:]]*session[[:space:]]*:[[:space:]]*([^[:space:]]+).*$/\1/p' "$OUT/screenshots/sessions-$param.txt")
+            sleep 3
           }
           capture_one shot-request-fix 01-request-auto.png 97 18
           capture_one shot-order-fix 02-order-three-requests.png 96 18
