@@ -270,7 +270,7 @@ for name, category, unit, supplier, minimum, target, initial in data["items"]:
 lines += [
     "        Док.Записать(РежимЗаписиДокумента.Проведение);",
     "    КонецЕсли;",
-    "    ДемоДокументы7349039.СоздатьДокументы(Склад);",
+
     "КонецПроцедуры",
 ]
 seed_target = src / "CommonModules" / "НачальноеЗаполнение" / "Ext" / "Module.bsl"
