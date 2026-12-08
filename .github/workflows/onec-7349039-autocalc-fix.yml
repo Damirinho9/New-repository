@@ -159,8 +159,8 @@ jobs:
                 xdotool mousemove 835 552 click 1 2>/dev/null || true
                 sleep 4
                 scrot /tmp/seed-fix-error-report.png 2>/dev/null || true
-                find /tmp/home-seed-fix -type f -maxdepth 8 -print > /tmp/seed-home-files.txt 2>/dev/null || true
-                find /tmp/home-seed-fix -type f -size -2M -exec sh -c 'echo "===== $1 ====="; strings "$1" | tail -200' _ {} \; > /tmp/seed-home-diagnostics.txt 2>/dev/null || true
+                find /tmp/home-seed-fix -maxdepth 8 -type f -print > /tmp/seed-home-files.txt 2>/dev/null || true
+                grep -R -a -n -E "Ошибка|ошиб|Error|ERROR|Exception|exception" /tmp/home-seed-fix > /tmp/seed-home-diagnostics.txt 2>/dev/null || true
               fi
               kill "$p" >/dev/null 2>&1 || true
               kill "$xp" >/dev/null 2>&1 || true
