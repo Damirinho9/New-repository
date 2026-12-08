@@ -364,7 +364,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$OUT/Vistell_ТоварныеЗапасы_ИБ"
-          cp -a "$WORK/restored-db/." "$OUT/Vistell_ТоварныеЗапасы_ИБ/"
+          cp "$WORK/restored-db/1Cv8.1CD" "$OUT/Vistell_ТоварныеЗапасы_ИБ/1Cv8.1CD"
           test -s "$OUT/Vistell_ТоварныеЗапасы_ИБ/1Cv8.1CD"
           (
             cd "$OUT"
