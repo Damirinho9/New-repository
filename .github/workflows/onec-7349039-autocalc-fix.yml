@@ -131,6 +131,11 @@ jobs:
               done
               if [ ! -s /tmp/7349039-seed-fix.ok ]; then
                 scrot /tmp/seed-fix-screen.png 2>/dev/null || true
+                xdotool mousemove 835 552 click 1 2>/dev/null || true
+                sleep 4
+                scrot /tmp/seed-fix-error-report.png 2>/dev/null || true
+                find /tmp/home-seed-fix -type f -maxdepth 8 -print > /tmp/seed-home-files.txt 2>/dev/null || true
+                find /tmp/home-seed-fix -type f -size -2M -exec sh -c 'echo "===== $1 ====="; strings "$1" | tail -200' _ {} \; > /tmp/seed-home-diagnostics.txt 2>/dev/null || true
               fi
               kill "$p" >/dev/null 2>&1 || true
               kill "$xp" >/dev/null 2>&1 || true
@@ -138,6 +143,9 @@ jobs:
             '
           cp "$WORK/tmp/seed-fix.log" "$OUT/04-seed-fix-client.log" 2>/dev/null || true
           cp "$WORK/tmp/seed-fix-screen.png" "$OUT/04-seed-fix-screen.png" 2>/dev/null || true
+          cp "$WORK/tmp/seed-fix-error-report.png" "$OUT/04-seed-fix-error-report.png" 2>/dev/null || true
+          cp "$WORK/tmp/seed-home-files.txt" "$OUT/04-seed-home-files.txt" 2>/dev/null || true
+          cp "$WORK/tmp/seed-home-diagnostics.txt" "$OUT/04-seed-home-diagnostics.txt" 2>/dev/null || true
           cp "$WORK/tmp/7349039-seed-fix.ok" "$OUT/04-seed-fix.txt" 2>/dev/null || true
           if [ ! -s "$WORK/tmp/7349039-seed-fix.ok" ]; then
             echo "SEED_MARKER_MISSING"
