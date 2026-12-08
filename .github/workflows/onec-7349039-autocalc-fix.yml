@@ -105,8 +105,15 @@ jobs:
               BIN=/opt/1cv8/x86_64/8.3.27.1508
               ls -la "$BIN" > /out/02b-platform-binaries.txt 2>&1 || true
               if [ -x "$BIN/1cv8" ]; then
-                timeout 180s "$BIN/1cv8" DESIGNER "/F/work/db" /CheckModules                   /DisableStartupDialogs /Out/out/02b-check-modules.log
+                export HOME=/tmp/home-checkmodules
+                mkdir -p "$HOME"
+                export DISPLAY=:77
+                Xvfb :77 -screen 0 1440x900x24 >/out/02b-xvfb-checkmodules.log 2>&1 &
+                xp=$!
+                sleep 2
+                timeout 180s "$BIN/1cv8" DESIGNER "/F/work/db" /CheckModules /DisableStartupDialogs /Out/out/02b-check-modules.log
                 rc=$?
+                kill "$xp" >/dev/null 2>&1 || true
                 cat /out/02b-check-modules.log 2>/dev/null || true
                 exit $rc
               fi
