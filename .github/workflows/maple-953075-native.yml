@@ -94,6 +94,34 @@ jobs:
             find "$MAPLE_HOME" -maxdepth 3 -type d -iname '*license*' -print || true
           } | tee native_maple/runtime-inventory.txt
 
+      - name: Prepare LSB compatibility for FlexNet activation
+        run: |
+          echo "== apt packages =="
+          apt-cache policy lsb-core lsb-base || true
+          sudo apt-get install -y lsb-base lsb-core 2>&1 || true
+          echo "== LSB loaders before compatibility shim =="
+          find /lib /lib64 /usr/lib -maxdepth 3 -name 'ld-lsb*' -print 2>/dev/null || true
+          if [ ! -e /lib64/ld-lsb-x86-64.so.3 ] && [ -e /lib64/ld-linux-x86-64.so.2 ]; then
+            sudo ln -s /lib64/ld-linux-x86-64.so.2 /lib64/ld-lsb-x86-64.so.3
+          fi
+          if [ ! -e /lib/ld-lsb-x86-64.so.3 ] && [ -e /lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 ]; then
+            sudo ln -s /lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 /lib/ld-lsb-x86-64.so.3
+          fi
+          echo "== LSB loaders after compatibility shim =="
+          find /lib /lib64 /usr/lib -maxdepth 3 -name 'ld-lsb*' -print -ls 2>/dev/null || true
+
+      - name: Probe console activation prompt order with invalid code
+        continue-on-error: true
+        run: |
+          set +e
+          {
+            printf 'no\nINVALID-CODE\nTest\nUser\ntest@example.com\nno\n'
+          } | timeout 30 "$MAPLE_HOME/bin/activation" -console > native_maple/activation-prompt-order.log 2>&1
+          rc=$?
+          echo "exit_code=$rc" >> native_maple/activation-prompt-order.log
+          cat native_maple/activation-prompt-order.log
+          exit 0
+
       - name: Probe command-line Maple before activation
         continue-on-error: true
         run: |
@@ -127,5 +155,6 @@ jobs:
             native_maple/runtime-inventory.txt
             native_maple/maple-preactivation.log
             native_maple/activation-probe.log
+            native_maple/activation-prompt-order.log
           if-no-files-found: warn
           retention-days: 7
