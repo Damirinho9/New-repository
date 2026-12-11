@@ -76,7 +76,6 @@ jobs:
             --desktopshortcut 0 \
             --configureMATLAB 0 \
             --licenseType single \
-            --activate later \
             --enableUpdates 0 \
             --checkForUpdatesNow 0
           test -x "$MAPLE_HOME/bin/maple"
