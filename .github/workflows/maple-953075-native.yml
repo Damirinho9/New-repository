@@ -1,0 +1,132 @@
+name: Maple 953075 native bootstrap
+
+on:
+  push:
+    branches:
+      - maple-953075-native
+    paths:
+      - 'native_maple/**'
+      - '.github/workflows/maple-953075-native.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  maple-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      MAPLE_URL: 'https://www.maplesoft.com/downloads/?d=476C45D514675AFDAF52122575586A13&v=4&f=Maple2026.2LinuxX64Installer.run'
+      MAPLE_HOME: /home/runner/maple2026
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+
+      - name: Disk before cleanup
+        run: |
+          df -h
+          du -sh /opt/hostedtoolcache /usr/local/lib/android /usr/share/dotnet 2>/dev/null || true
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android || true
+          sudo rm -rf /usr/share/dotnet || true
+          sudo rm -rf /opt/ghc || true
+          sudo rm -rf /usr/local/.ghcup || true
+          sudo docker system prune -af || true
+          df -h
+
+      - name: Install Linux runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            curl ca-certificates lsb-release file unzip xvfb \
+            libx11-6 libxext6 libxi6 libxrender1 libxtst6 libxrandr2 \
+            libxinerama1 libxcursor1 libxt6 libgtk-3-0 libnss3 libxss1 \
+            libgl1 libglu1-mesa libasound2t64
+          lsb_release -a || true
+
+      - name: Download official Maple 2026.2 Linux installer
+        run: |
+          mkdir -p "$RUNNER_TEMP/maple-install"
+          cd "$RUNNER_TEMP/maple-install"
+          curl -L --fail --retry 4 --retry-delay 5 \
+            -A 'Mozilla/5.0 GitHub-Actions Maple-953075' \
+            "$MAPLE_URL" \
+            -o Maple2026.2LinuxX64Installer.run
+          ls -lh Maple2026.2LinuxX64Installer.run
+          file Maple2026.2LinuxX64Installer.run
+          sha256sum Maple2026.2LinuxX64Installer.run | tee "$GITHUB_WORKSPACE/native_maple/installer.sha256"
+          test "$(stat -c%s Maple2026.2LinuxX64Installer.run)" -gt 1000000000
+
+      - name: Inspect installer CLI
+        run: |
+          cd "$RUNNER_TEMP/maple-install"
+          chmod +x Maple2026.2LinuxX64Installer.run
+          ./Maple2026.2LinuxX64Installer.run --help > "$GITHUB_WORKSPACE/native_maple/installer-help.txt" 2>&1 || true
+          head -n 120 "$GITHUB_WORKSPACE/native_maple/installer-help.txt" || true
+
+      - name: Install Maple unattended
+        run: |
+          cd "$RUNNER_TEMP/maple-install"
+          ./Maple2026.2LinuxX64Installer.run \
+            --mode unattended \
+            --unattendedmodeui none \
+            --installdir "$MAPLE_HOME" \
+            --desktopshortcut 0 \
+            --configureMATLAB 0 \
+            --licenseType single \
+            --activate later \
+            --enableUpdates 0 \
+            --checkForUpdatesNow 0
+          test -x "$MAPLE_HOME/bin/maple"
+          du -sh "$MAPLE_HOME"
+          df -h
+
+      - name: Inventory Maple runtime and activation utilities
+        run: |
+          {
+            echo "Maple home: $MAPLE_HOME"
+            echo "== bin =="
+            ls -la "$MAPLE_HOME/bin" || true
+            echo "== candidate activation utilities =="
+            find "$MAPLE_HOME" -maxdepth 4 -type f \( -iname 'activate*' -o -iname '*activation*' \) -print || true
+            echo "== license directories =="
+            find "$MAPLE_HOME" -maxdepth 3 -type d -iname '*license*' -print || true
+          } | tee native_maple/runtime-inventory.txt
+
+      - name: Probe command-line Maple before activation
+        continue-on-error: true
+        run: |
+          set +e
+          printf 'kernelopts(version);\nquit;\n' | "$MAPLE_HOME/bin/maple" -q > native_maple/maple-preactivation.log 2>&1
+          rc=$?
+          echo "exit_code=$rc" | tee -a native_maple/maple-preactivation.log
+          cat native_maple/maple-preactivation.log
+          exit 0
+
+      - name: Probe activation utility in console mode
+        continue-on-error: true
+        run: |
+          set +e
+          : > native_maple/activation-probe.log
+          while IFS= read -r f; do
+            echo "===== $f =====" | tee -a native_maple/activation-probe.log
+            timeout 12 "$f" --help </dev/null >> native_maple/activation-probe.log 2>&1 || true
+            timeout 12 "$f" -console </dev/null >> native_maple/activation-probe.log 2>&1 || true
+          done < <(find "$MAPLE_HOME" -maxdepth 4 -type f \( -iname 'activate*' -o -iname '*activation*' \) | sort)
+          tail -n 240 native_maple/activation-probe.log || true
+
+      - name: Upload bootstrap evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maple-953075-bootstrap
+          path: |
+            native_maple/installer.sha256
+            native_maple/installer-help.txt
+            native_maple/runtime-inventory.txt
+            native_maple/maple-preactivation.log
+            native_maple/activation-probe.log
+          if-no-files-found: warn
+          retention-days: 7
