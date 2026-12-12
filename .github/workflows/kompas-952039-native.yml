@@ -5,7 +5,7 @@ on:
     branches: [kompas-952039-final-native-20261213]
     paths:
       - 'kompas952039/**'
-      - '.github/workflows/kompas-952039-final-native.yml'
+      - '.github/workflows/kompas-952039-native.yml'
   workflow_dispatch:
 
 permissions:
@@ -68,6 +68,21 @@ jobs:
           export QT_QPA_PLATFORM=xcb
           export LIBGL_ALWAYS_SOFTWARE=1
           export LD_LIBRARY_PATH="$BIN"
+
+          # Persist the exact KOMPAS session environment for all following
+          # Actions steps. ksapi socket/config discovery depends on it.
+          {
+            echo "HOME=$HOME"
+            echo "XDG_CONFIG_HOME=$XDG_CONFIG_HOME"
+            echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"
+            echo "DISPLAY=:99"
+            echo "PYTHONPATH=$BIN"
+            echo "PYTHONIOENCODING=utf-8"
+            echo "QT_QPA_PLATFORM=xcb"
+            echo "LIBGL_ALWAYS_SOFTWARE=1"
+            echo "LD_LIBRARY_PATH=$BIN"
+          } >> "$GITHUB_ENV"
+
           unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy || true
 
           mkdir -p "$XDG_CONFIG_HOME/ascon/KOMPAS-3D Study/25" "$XDG_CONFIG_HOME/ascon/KOMPAS-3D/25"
