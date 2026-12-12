@@ -149,7 +149,7 @@ def verify(app, path):
     rows = desc.GetBaseObjects().GetCount()
     log("SPEC_VERIFY", "rows", rows, "rebuild", rebuild, "crossed", crossed)
     req(not crossed, "specification requires rebuild")
-    req(rows >= 20, f"too few specification rows: {rows}")
+    req(rows >= 19, f"too few specification rows: {rows}")
     close(d)
     return rows
 

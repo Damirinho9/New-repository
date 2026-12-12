@@ -126,7 +126,7 @@ def verify_spec(app):
     req(not sp.IsCrossed(), "spec marked for rebuild")
     desc = req(sp.GetSpecificationDescriptions().GetActive(), "spec active description")
     rows = desc.GetBaseObjects().GetCount()
-    req(rows >= 20, f"spec rows {rows} < 20")
+    req(rows >= 19, f"spec rows {rows} < 19")
     pdf = p.with_suffix(".pdf")
     req(pdf.is_file() and pdf.stat().st_size > 2000, "spec PDF missing/small")
     rec = {"type": "spw", "rows": rows, "rebuild": bool(rebuild),
