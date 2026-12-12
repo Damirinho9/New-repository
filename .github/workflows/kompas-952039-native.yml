@@ -1,20 +1,20 @@
-name: KOMPAS 952039 A1 shoulder fix
+name: KOMPAS 952039 final native 2026-12-13
 
 on:
   push:
-    branches: [kompas-952039-native]
+    branches: [kompas-952039-final-native-20261213]
     paths:
       - 'kompas952039/**'
-      - '.github/workflows/kompas-952039-native.yml'
+      - '.github/workflows/kompas-952039-final-native.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  smoke:
+  final-native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -40,11 +40,11 @@ jobs:
           sudo rm -f /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/ascon*.list || true
           sudo apt-get clean
           sudo apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
-          sudo apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends wget curl ca-certificates gnupg desktop-file-utils dbus dbus-x11 procps iproute2 file unzip tigervnc-standalone-server openbox xdotool x11-utils x11-apps libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0 libxcb-cursor0 libxcb-ewmh2 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-util1 libxcb-xinerama0 libxkbcommon-x11-0 libxcb-composite0 libxcb-shape0 libxv1 libopengl0 libglu1-mesa
+          sudo apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends             wget curl ca-certificates gnupg desktop-file-utils dbus dbus-x11 procps iproute2 file unzip zip             tigervnc-standalone-server openbox xdotool x11-utils x11-apps             libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxcb-xinput0 libxcb-cursor0             libxcb-ewmh2 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0             libxcb-util1 libxcb-xinerama0 libxkbcommon-x11-0 libxcb-composite0 libxcb-shape0             libxv1 libopengl0 libglu1-mesa
           echo 'deb [trusted=yes] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-stable.list
           echo 'deb [trusted=yes] https://repo.ascon.ru/personal/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon-personal.list
           sudo apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends ascon-kompas-study-v25 ascon-kompas-sdk-v25 ascon-kompas3d-v25
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends             ascon-kompas-study-v25 ascon-kompas-sdk-v25 ascon-kompas3d-v25
           BIN=/opt/ascon/kompas3d-v25/Bin
           test -x "$BIN/kStudy"
           test -f "$BIN/ksapi.py"
@@ -53,11 +53,11 @@ jobs:
           ldd "$BIN/kStudy" | tee /tmp/kstudy-ldd.txt
           ! grep -q 'not found' /tmp/kstudy-ldd.txt
 
-      - name: Start Study, accept EULA, connect API, build native M3D/A3D
+      - name: Start KOMPAS Study automation session
         shell: bash
         run: |
           set -euxo pipefail
-          mkdir -p logs native952039_smoke "$RUNNER_TEMP/xdg" "$RUNNER_TEMP/home"
+          mkdir -p logs native952039 final952039 "$RUNNER_TEMP/xdg" "$RUNNER_TEMP/home"
           chmod 700 "$RUNNER_TEMP/xdg"
           BIN=/opt/ascon/kompas3d-v25/Bin
           export HOME="$RUNNER_TEMP/home"
@@ -88,7 +88,7 @@ jobs:
           sleep 3
           KP=$(pgrep -x kStudy | head -1 || true)
           test -n "$KP"
-          trap 'kill "$KP" "$OB" "$XV" 2>/dev/null || true' EXIT
+          echo "$KP" > logs/kstudy.pid
 
           LIC=""
           for i in $(seq 1 35); do
@@ -113,20 +113,102 @@ jobs:
           done
           test "$ready" = 1
 
-          python3 -u kompas952039/build_drawings_v2.py | tee logs/native-952039-v2-drawings.txt
-          grep -q 'RESULT=DRAWINGS_V2_PASS' logs/native-952039-v2-drawings.txt
-          test -s native952039/952039_Редуктор_СБ_A1.cdw
-          test -s native952039/952039_Червячное_колесо_A3.cdw
-          test -s native952039/952039_Червяк_A3.cdw
-          test -s native952039/952039_Вал_A3.cdw
-          test -s native952039/952039_Шкив_A3.cdw
-          test -s native952039/952039_Крышка_A3.cdw
+      - name: Build enhanced native M3D and A3D
+        shell: bash
+        env:
+          DISPLAY: :99
+          PYTHONPATH: /opt/ascon/kompas3d-v25/Bin
+          LD_LIBRARY_PATH: /opt/ascon/kompas3d-v25/Bin
+        run: |
+          set -euxo pipefail
+          python3 -u kompas952039/build_native_final.py | tee logs/native-final-models.txt
+          grep -q 'RESULT=NATIVE_952039_PASS' logs/native-final-models.txt
+          grep -q 'RESULT=NATIVE_952039_FINAL_FEATURES_PASS' logs/native-final-models.txt
+          test "$(find native952039 -maxdepth 1 -type f -name '*.m3d' | wc -l)" -eq 9
+          test "$(find native952039 -maxdepth 1 -type f -name '*.a3d' | wc -l)" -eq 1
+
+      - name: Rebuild dimensioned drawings and final engineering polish
+        shell: bash
+        env:
+          DISPLAY: :99
+          PYTHONPATH: /opt/ascon/kompas3d-v25/Bin
+          LD_LIBRARY_PATH: /opt/ascon/kompas3d-v25/Bin
+        run: |
+          set -euxo pipefail
+          python3 -u kompas952039/build_drawings_v2.py | tee logs/native-final-drawings-base.txt
+          grep -q 'RESULT=DRAWINGS_V2_PASS' logs/native-final-drawings-base.txt
+          python3 -u kompas952039/polish_final.py | tee logs/native-final-drawings-polish.txt
+          grep -q 'RESULT=FINAL_DRAWINGS_952039_PASS' logs/native-final-drawings-polish.txt
+          test "$(find final952039 -maxdepth 1 -type f -name '*.cdw' | wc -l)" -eq 6
+          test "$(find final952039 -maxdepth 1 -type f -name '*.pdf' | wc -l)" -eq 6
+
+      - name: Build native SPW specification
+        shell: bash
+        env:
+          DISPLAY: :99
+          PYTHONPATH: /opt/ascon/kompas3d-v25/Bin
+          LD_LIBRARY_PATH: /opt/ascon/kompas3d-v25/Bin
+        run: |
+          set -euxo pipefail
+          python3 -u kompas952039/build_specification.py | tee logs/native-final-spec.txt
+          grep -q 'RESULT=SPEC_952039_PASS' logs/native-final-spec.txt
+          test -s native952039/952039_Спецификация.spw
+          test -s native952039/952039_Спецификация.pdf
+
+      - name: Reopen and rebuild every deliverable in KOMPAS
+        shell: bash
+        env:
+          DISPLAY: :99
+          PYTHONPATH: /opt/ascon/kompas3d-v25/Bin
+          LD_LIBRARY_PATH: /opt/ascon/kompas3d-v25/Bin
+        run: |
+          set -euxo pipefail
+          python3 -u kompas952039/verify_final.py | tee logs/native-final-verify.txt
+          grep -q 'RESULT=FINAL_952039_VERIFY_PASS' logs/native-final-verify.txt
+
+      - name: Create clean submission ZIP
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -rf submission952039
+          mkdir submission952039
+
+          cp native952039/*.m3d submission952039/
+          cp native952039/*.a3d submission952039/
+          cp native952039/952039_Спецификация.spw submission952039/
+          cp native952039/952039_Спецификация.pdf submission952039/
+          cp final952039/*.cdw submission952039/
+          cp final952039/*.pdf submission952039/
+
+          test "$(find submission952039 -maxdepth 1 -type f -name '*.m3d' | wc -l)" -eq 9
+          test "$(find submission952039 -maxdepth 1 -type f -name '*.a3d' | wc -l)" -eq 1
+          test "$(find submission952039 -maxdepth 1 -type f -name '*.cdw' | wc -l)" -eq 6
+          test "$(find submission952039 -maxdepth 1 -type f -name '*.spw' | wc -l)" -eq 1
+          test "$(find submission952039 -maxdepth 1 -type f -name '*.pdf' | wc -l)" -eq 7
+          test "$(find submission952039 -maxdepth 1 -type f | wc -l)" -eq 24
+
+          ! find submission952039 -type f \( -name '*.log' -o -name '*.json' -o -name '*.txt' -o -name '*.py' -o -name '*.sh' \) | grep .
+          (cd submission952039 && zip -X -r ../952039_KOMPAS_NATIVE_FINAL.zip .)
+          test -s 952039_KOMPAS_NATIVE_FINAL.zip
+          unzip -t 952039_KOMPAS_NATIVE_FINAL.zip
+          unzip -l 952039_KOMPAS_NATIVE_FINAL.zip | tee logs/final-zip-list.txt
+
+      - name: Stop KOMPAS session
+        if: always()
+        shell: bash
+        run: |
+          KP=$(cat logs/kstudy.pid 2>/dev/null || true)
+          [ -z "$KP" ] || kill "$KP" 2>/dev/null || true
+          pkill -x openbox 2>/dev/null || true
+          pkill -f Xtigervnc 2>/dev/null || true
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: 952039-drawings-v2
+          name: 952039-final-native-kompas
           path: |
-            native952039/
+            952039_KOMPAS_NATIVE_FINAL.zip
             logs/
+            native952039/952039_native_manifest.json
+            final952039/952039_final_drawings_manifest.json
           if-no-files-found: warn
