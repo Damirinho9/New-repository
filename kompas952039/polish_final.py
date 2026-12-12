@@ -215,35 +215,20 @@ def polish_assembly(dc):
         seg(dc, x, 477, x, 498, c.ksCSNormal)
         seg(dc, x-3, 498, x+3, 498, c.ksCSNormal)
 
-    # Position continuation. Positions 1-6 already exist on the 03.12 drawing.
-    rows = [
-        "7  Крышка корпуса",
-        "8  Шпонка 14x9x70",
-        "9  Шпонка 28x16x125",
-        "10 Подшипник 30311 - 2 шт.",
-        "11 Подшипник 30318 - 2 шт.",
-        "12 Манжета входного вала",
-        "13 Манжета выходного вала",
-        "14 Болты М12",
-        "15 Шайбы 12",
-        "16 Пробки резьбовые",
-    ]
-    y = 565.0
-    for line in rows:
-        text(dc, 145, y, line, 3.0)
-        y -= 4.6
-
-    # Leader callouts for new positions.
-    callout(dc, 395, 485, 360, 482, 7)
-    callout(dc, 315, 188, 300, 160, 8)
-    callout(dc, 682, 340, 660, 315, 9)
-    callout(dc, 180, 214, 193, 176, 10)
-    callout(dc, 748, 352, 720, 318, 11)
-    callout(dc, 340, 118, 332, 130, 12)
-    callout(dc, 700, 255, 680, 275, 13)
-    callout(dc, 115, 505, 145, 493, 14)
-    callout(dc, 430, 505, 380, 493, 15)
-    callout(dc, 90, 105, 110, 82, 16)
+    # Position leaders synchronized with the native SPW after KOMPAS sorting.
+    # Base drawing already carries positions 1-6 on the principal components.
+    callout(dc, 395, 485, 360, 482, 7)    # lid
+    callout(dc, 315, 188, 300, 160, 8)    # key 14x9
+    callout(dc, 682, 340, 660, 315, 9)    # key 28x16
+    callout(dc, 115, 505, 145, 493, 12)   # bolt M12
+    callout(dc, 340, 118, 332, 130, 13)   # input seal
+    callout(dc, 700, 255, 680, 275, 14)   # output seal
+    callout(dc, 180, 214, 193, 176, 15)   # 30311
+    callout(dc, 748, 352, 720, 318, 16)   # 30318
+    callout(dc, 90, 105, 110, 82, 17)     # plug
+    callout(dc, 430, 505, 380, 493, 18)   # washer
+    callout(dc, 300, 104, 270, 88, 21)    # oil in sump
+    callout(dc, 375, 505, 350, 480, 22)   # split gasket
 
     # Explicit reference dimension label and assembly notes.
     text(dc, 505, 535, "Справочно: aw = 343,75 мм; червячная пара 2/45; m=12,5.", 3.0)
