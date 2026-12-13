@@ -1,0 +1,169 @@
+name: access-7368991-runtime-winforms-host
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/access-7368991-runtime-winforms-host.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Install Access Runtime
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force hostprobe | Out-Null
+          Invoke-WebRequest -Uri "https://officecdn.microsoft.com/pr/wsus/setup.exe" -OutFile hostprobe\setup.exe -UseBasicParsing
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="Current">
+              <Product ID="AccessRuntimeRetail"><Language ID="en-us" /></Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content hostprobe\config.xml -Encoding UTF8
+          $p=Start-Process hostprobe\setup.exe -ArgumentList "/configure hostprobe\config.xml" -Wait -PassThru
+          if($p.ExitCode -ne 0){throw "ODT=$($p.ExitCode)"}
+
+      - name: Create database and form definition
+        shell: powershell
+        run: |
+          $root=(Resolve-Path hostprobe).Path
+          $db=Join-Path $root 'host_test.accdb'
+          $cat=New-Object -ComObject ADOX.Catalog
+          $cat.Create("Provider=Microsoft.ACE.OLEDB.16.0;Data Source=$db;Jet OLEDB:Engine Type=5")
+          [Runtime.InteropServices.Marshal]::FinalReleaseComObject($cat)|Out-Null
+          $cn=New-Object -ComObject ADODB.Connection
+          $cn.Open("Provider=Microsoft.ACE.OLEDB.16.0;Data Source=$db")
+          $cn.Execute("CREATE TABLE T_Test (ID COUNTER CONSTRAINT PK_T_Test PRIMARY KEY, Name TEXT(50))")|Out-Null
+          $cn.Execute("INSERT INTO T_Test(Name) VALUES('host test')")|Out-Null
+          $cn.Close()
+          @'
+          Version =21
+          VersionRequired =20
+          Begin Form
+              RecordSource ="T_Test"
+              Width =7200
+              Caption ="Imported"
+              Begin
+                  Begin Section
+                      Height =1800
+                      Name ="Detail"
+                      Begin
+                          Begin TextBox
+                              Left =1800
+                              Top =600
+                              Width =3600
+                              Height =360
+                              Name ="txtName"
+                              ControlSource ="Name"
+                          End
+                      End
+                  End
+              End
+          End
+          '@ | Set-Content hostprobe\F_Test.form -Encoding Unicode
+
+      - name: Compile and run WinForms COM host
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Resolve-Path hostprobe).Path
+          @'
+          using System;
+          using System.Diagnostics;
+          using System.IO;
+          using System.Runtime.InteropServices;
+          using System.Threading;
+          using System.Windows.Forms;
+
+          public class HostForm : Form
+          {
+              string root, db, log;
+              public HostForm(string r)
+              {
+                  root=r; db=Path.Combine(root,"host_test.accdb"); log=Path.Combine(root,"host_result.txt");
+                  Text="Access COM Host"; Width=360; Height=160; ShowInTaskbar=true;
+              }
+              protected override void OnShown(EventArgs e)
+              {
+                  base.OnShown(e);
+                  BeginInvoke(new Action(RunProbe));
+              }
+              void L(string s){ File.AppendAllText(log,s+Environment.NewLine); }
+              void RunProbe()
+              {
+                  dynamic app=null;
+                  try
+                  {
+                      string exe=@"C:\Program Files\Microsoft Office\root\Office16\MSACCESS.EXE";
+                      var psi=new ProcessStartInfo(exe, "\""+db+"\" /runtime");
+                      psi.WindowStyle=ProcessWindowStyle.Normal;
+                      var p=Process.Start(psi);
+                      try { p.WaitForInputIdle(60000); } catch {}
+                      Thread.Sleep(1500);
+                      Activate();
+                      BringToFront();
+                      Thread.Sleep(1500);
+                      L("PID="+p.Id+" EXITED="+p.HasExited);
+                      app=Marshal.BindToMoniker(db);
+                      L("BIND=PASS");
+                      try {
+                        dynamic d=app.CurrentDb();
+                        dynamic q=d.CreateQueryDef("Q_Test","SELECT * FROM T_Test;");
+                        q.Close();
+                        L("QUERYDEF=PASS");
+                      } catch(Exception ex){L("QUERYDEF=FAIL "+ex.Message);}
+                      try {
+                        dynamic f=app.CreateForm();
+                        f.RecordSource="T_Test";
+                        dynamic c=app.CreateControl(f.Name,109,0,"","Name",500,500,2500,400);
+                        app.DoCmd.Save(2,"F_Create");
+                        app.DoCmd.Close(2,"F_Create",1);
+                        L("CREATE_FORM=PASS");
+                      } catch(Exception ex){L("CREATE_FORM=FAIL "+ex.Message);}
+                      try {
+                        app.LoadFromText(2,"F_Import",Path.Combine(root,"F_Test.form"));
+                        L("LOAD_FORM=PASS");
+                      } catch(Exception ex){L("LOAD_FORM=FAIL "+ex.Message);}
+                      try {
+                        foreach(dynamic o in app.CurrentProject.AllForms) L("FORM="+o.Name);
+                      } catch(Exception ex){L("ENUM_FORMS=FAIL "+ex.Message);}
+                  }
+                  catch(Exception ex){L("FATAL="+ex.ToString());}
+                  finally
+                  {
+                      try{ if(app!=null) app.Quit(); }catch{}
+                      Close();
+                  }
+              }
+              [STAThread]
+              public static void Main(string[] args)
+              {
+                  Application.EnableVisualStyles();
+                  Application.SetCompatibleTextRenderingDefault(false);
+                  Application.Run(new HostForm(args[0]));
+              }
+          }
+          '@ | Set-Content hostprobe\Host.cs -Encoding UTF8
+          $csc='C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:winexe /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll /out:hostprobe\Host.exe hostprobe\Host.cs
+          if($LASTEXITCODE -ne 0){throw "CSC=$LASTEXITCODE"}
+          $p=Start-Process hostprobe\Host.exe -ArgumentList ('"' + $root + '"') -Wait -PassThru
+          "HOST_EXIT=$($p.ExitCode)" | Add-Content hostprobe\host_result.txt
+
+      - name: Upload host evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: access-7368991-runtime-winforms-host
+          path: hostprobe/
+          if-no-files-found: error
