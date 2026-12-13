@@ -5,7 +5,8 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/access-7368991-build.yml"
-      - "scripts/build_access_7368991.py"\n      - "scripts/audit_access_7368991.py"
+      - "scripts/build_access_7368991.py"
+      - "scripts/audit_access_7368991.py"
   workflow_dispatch:
 
 permissions:
