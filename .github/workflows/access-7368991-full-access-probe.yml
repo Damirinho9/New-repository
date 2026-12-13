@@ -1,0 +1,102 @@
+name: access-7368991-full-access-probe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/access-7368991-full-access-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Install full Microsoft Access
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force full_access | Out-Null
+          Invoke-WebRequest -Uri "https://officecdn.microsoft.com/pr/wsus/setup.exe" -OutFile full_access\setup.exe -UseBasicParsing
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="Current">
+              <Product ID="AccessRetail"><Language ID="en-us" /></Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content full_access\config.xml -Encoding UTF8
+          $p=Start-Process full_access\setup.exe -ArgumentList "/configure full_access\config.xml" -Wait -PassThru
+          "ODT_EXIT=$($p.ExitCode)" | Set-Content full_access\install.txt
+          Get-ChildItem 'C:\Program Files\Microsoft Office\root\Office16' -ErrorAction SilentlyContinue |
+            Select-Object Name,Length | Format-Table -AutoSize | Out-String | Add-Content full_access\install.txt
+          if($p.ExitCode -ne 0){throw "ODT=$($p.ExitCode)"}
+
+      - name: Probe full Access automation
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Continue'
+          $root=(Resolve-Path full_access).Path
+          $db=Join-Path $root 'full_native_test.accdb'
+          $log=New-Object System.Collections.Generic.List[string]
+          try {
+            $app=New-Object -ComObject Access.Application
+            $log.Add('ACCESS_COM=PASS')
+            try{$app.Visible=$false}catch{}
+            try{
+              $app.NewCurrentDatabase($db)
+              $log.Add('NEW_CURRENT_DATABASE=PASS')
+            }catch{
+              $log.Add('NEW_CURRENT_DATABASE=FAIL '+$_.Exception.Message)
+            }
+            if(Test-Path $db){
+              try{
+                $d=$app.CurrentDb()
+                $d.Execute("CREATE TABLE T_Test (ID COUNTER CONSTRAINT PK_T_Test PRIMARY KEY, Name TEXT(50));")
+                $d.Execute("INSERT INTO T_Test (Name) VALUES ('ok');")
+                $q=$d.CreateQueryDef("Q_Test","SELECT * FROM T_Test;")
+                $q.Close()
+                $log.Add('TABLE_QUERY=PASS')
+              }catch{$log.Add('TABLE_QUERY=FAIL '+$_.Exception.Message)}
+              try{
+                $f=$app.CreateForm()
+                $f.RecordSource='T_Test'
+                $ctl=$app.CreateControl($f.Name,109,0,'','Name',500,500,2500,400)
+                $app.DoCmd.Save(2,'F_Test')
+                $app.DoCmd.Close(2,'F_Test',1)
+                $log.Add('CREATE_FORM=PASS')
+              }catch{$log.Add('CREATE_FORM=FAIL '+$_.Exception.Message)}
+              try{
+                $r=$app.CreateReport()
+                $r.RecordSource='T_Test'
+                $ctl2=$app.CreateReportControl($r.Name,109,0,'','Name',500,500,2500,400)
+                $app.DoCmd.Save(3,'R_Test')
+                $app.DoCmd.Close(3,'R_Test',1)
+                $log.Add('CREATE_REPORT=PASS')
+              }catch{$log.Add('CREATE_REPORT=FAIL '+$_.Exception.Message)}
+              try{
+                foreach($o in $app.CurrentProject.AllForms){$log.Add("FORM="+$o.Name)}
+                foreach($o in $app.CurrentProject.AllReports){$log.Add("REPORT="+$o.Name)}
+                foreach($o in $app.CurrentData.AllQueries){$log.Add("QUERY="+$o.Name)}
+              }catch{}
+            }
+            try{$app.CloseCurrentDatabase()}catch{}
+            try{$app.Quit()}catch{}
+          } catch {
+            $log.Add('ACCESS_COM=FAIL '+$_.Exception.ToString())
+          }
+          $log | Set-Content full_access\probe.txt -Encoding UTF8
+          Get-Process MSACCESS -ErrorAction SilentlyContinue | Select-Object Id,MainWindowTitle,Responding,Path | Format-List | Out-String | Add-Content full_access\probe.txt
+          Get-Item $db -ErrorAction SilentlyContinue | Select-Object Name,Length,LastWriteTime | Format-List | Out-String | Add-Content full_access\probe.txt
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: access-7368991-full-access-probe
+          path: full_access/
+          if-no-files-found: error
