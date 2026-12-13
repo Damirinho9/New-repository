@@ -1,0 +1,90 @@
+name: access-7368991-full-retail-probe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/access-7368991-full-retail-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Install full Microsoft Access Retail
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force fullprobe | Out-Null
+          Invoke-WebRequest -Uri "https://officecdn.microsoft.com/pr/wsus/setup.exe" -OutFile fullprobe\setup.exe -UseBasicParsing
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="Current">
+              <Product ID="AccessRetail"><Language ID="en-us" /></Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Property Name="AUTOACTIVATE" Value="0" />
+            <Property Name="FORCEAPPSHUTDOWN" Value="TRUE" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content fullprobe\config.xml -Encoding UTF8
+          $p=Start-Process fullprobe\setup.exe -ArgumentList "/configure fullprobe\config.xml" -Wait -PassThru
+          "ODT_EXIT=$($p.ExitCode)" | Set-Content fullprobe\probe.txt
+          if($p.ExitCode -ne 0){throw "ODT=$($p.ExitCode)"}
+          Get-Item 'C:\Program Files\Microsoft Office\root\Office16\MSACCESS.EXE' | Select FullName,Length,VersionInfo | Format-List | Out-String | Add-Content fullprobe\probe.txt
+
+      - name: Test full Access COM design APIs
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Continue'
+          $root=(Resolve-Path fullprobe).Path
+          $db=Join-Path $root 'full_access_test.accdb'
+          try {
+            $app=New-Object -ComObject Access.Application
+            'CREATE_COM=PASS' | Add-Content fullprobe\probe.txt
+            $app.Visible=$false
+            $app.NewCurrentDatabase($db)
+            'NEW_DB=PASS' | Add-Content fullprobe\probe.txt
+            $d=$app.CurrentDb()
+            $d.Execute("CREATE TABLE T_Test (ID COUNTER CONSTRAINT PK_T_Test PRIMARY KEY, Name TEXT(50));")
+            $d.Execute("INSERT INTO T_Test(Name) VALUES('ok');")
+            $q=$d.CreateQueryDef("Q_Test","SELECT * FROM T_Test;");$q.Close()
+            'TABLE_QUERY=PASS' | Add-Content fullprobe\probe.txt
+            try {
+              $f=$app.CreateForm()
+              $f.RecordSource='T_Test'
+              $c=$app.CreateControl($f.Name,109,0,'','Name',500,500,2500,400)
+              $app.DoCmd.Save(2,'F_Test')
+              $app.DoCmd.Close(2,'F_Test',1)
+              'CREATE_FORM=PASS' | Add-Content fullprobe\probe.txt
+            } catch { "CREATE_FORM=FAIL $($_.Exception.Message)" | Add-Content fullprobe\probe.txt }
+            try {
+              $r=$app.CreateReport()
+              $r.RecordSource='T_Test'
+              $c2=$app.CreateReportControl($r.Name,109,0,'','Name',500,500,2500,400)
+              $app.DoCmd.Save(3,'R_Test')
+              $app.DoCmd.Close(3,'R_Test',1)
+              'CREATE_REPORT=PASS' | Add-Content fullprobe\probe.txt
+            } catch { "CREATE_REPORT=FAIL $($_.Exception.Message)" | Add-Content fullprobe\probe.txt }
+            foreach($o in $app.CurrentProject.AllForms){ "FORM=$($o.Name)" | Add-Content fullprobe\probe.txt }
+            foreach($o in $app.CurrentProject.AllReports){ "REPORT=$($o.Name)" | Add-Content fullprobe\probe.txt }
+            foreach($o in $app.CurrentData.AllQueries){ "QUERY=$($o.Name)" | Add-Content fullprobe\probe.txt }
+            $app.CloseCurrentDatabase()
+            $app.Quit()
+          } catch {
+            "FATAL=$($_.Exception.ToString())" | Add-Content fullprobe\probe.txt
+            if($app){try{$app.Quit()}catch{}}
+          }
+          Get-Item $db -ErrorAction SilentlyContinue | Select Name,Length,LastWriteTime | Format-List | Out-String | Add-Content fullprobe\probe.txt
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: access-7368991-full-retail-probe
+          path: fullprobe/
+          if-no-files-found: error
