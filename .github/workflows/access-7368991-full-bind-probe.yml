@@ -1,0 +1,119 @@
+name: access-7368991-full-bind-probe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/access-7368991-full-bind-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - name: Install Access 2021 Volume
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force bindprobe | Out-Null
+          Invoke-WebRequest -Uri "https://officecdn.microsoft.com/pr/wsus/setup.exe" -OutFile bindprobe\setup.exe -UseBasicParsing
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="PerpetualVL2021">
+              <Product ID="Access2021Volume"><Language ID="en-us" /></Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content bindprobe\config.xml -Encoding UTF8
+          $p=Start-Process bindprobe\setup.exe -ArgumentList "/configure bindprobe\config.xml" -Wait -PassThru
+          "ODT_EXIT=$($p.ExitCode)" | Set-Content bindprobe\probe.txt
+          if($p.ExitCode -ne 0){throw "ODT=$($p.ExitCode)"}
+
+      - name: Create blank ACCDB using ACE
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $db=(Join-Path (Resolve-Path bindprobe).Path 'bind.accdb')
+          $cat=New-Object -ComObject ADOX.Catalog
+          $cat.Create("Provider=Microsoft.ACE.OLEDB.16.0;Data Source=$db;Jet OLEDB:Engine Type=5")
+          [Runtime.InteropServices.Marshal]::FinalReleaseComObject($cat)|Out-Null
+          $cn=New-Object -ComObject ADODB.Connection
+          $cn.Open("Provider=Microsoft.ACE.OLEDB.16.0;Data Source=$db")
+          $cn.Execute("CREATE TABLE T_Test (ID COUNTER CONSTRAINT PK_T PRIMARY KEY, Name TEXT(50))")|Out-Null
+          $cn.Execute("INSERT INTO T_Test(Name) VALUES('ok')")|Out-Null
+          $cn.Close()
+          "BLANK_ACCDB=PASS" | Add-Content bindprobe\probe.txt
+
+      - name: Launch Access and bind to database moniker
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Resolve-Path bindprobe).Path
+          $db=Join-Path $root 'bind.accdb'
+          $exe='C:\Program Files\Microsoft Office\root\Office16\MSACCESS.EXE'
+          if(!(Test-Path $exe)){throw 'MSACCESS.EXE missing'}
+          New-Item -Path 'HKCU:\Software\Microsoft\Office\16.0\Common\General' -Force | Out-Null
+          New-ItemProperty -Path 'HKCU:\Software\Microsoft\Office\16.0\Common\General' -Name 'ShownFirstRunOptin' -Value 1 -PropertyType DWord -Force | Out-Null
+          New-ItemProperty -Path 'HKCU:\Software\Microsoft\Office\16.0\Common\General' -Name 'DisableFirstRunMovie' -Value 1 -PropertyType DWord -Force | Out-Null
+
+          $p=Start-Process $exe -ArgumentList ('"' + $db + '" /nostartup') -PassThru
+          try{$null=$p.WaitForInputIdle(60000)}catch{}
+          Start-Sleep 8
+
+          # Force Access to lose focus so it registers in ROT.
+          $ws=New-Object -ComObject WScript.Shell
+          $null=$ws.AppActivate('Windows PowerShell')
+          Start-Sleep 2
+
+          $app=$null
+          for($i=0;$i -lt 12 -and $null -eq $app;$i++){
+            try{
+              $app=[Runtime.InteropServices.Marshal]::BindToMoniker($db)
+            }catch{
+              "BIND_ATTEMPT_$i=$($_.Exception.Message)" | Add-Content bindprobe\probe.txt
+              Start-Sleep 2
+            }
+          }
+          if($null -eq $app){throw 'BindToMoniker failed'}
+          "BIND=PASS TYPE=$($app.GetType().FullName)" | Add-Content bindprobe\probe.txt
+
+          $d=$app.CurrentDb()
+          $q=$d.CreateQueryDef("Q_Test","SELECT * FROM T_Test;")
+          $q.Close()
+          "QUERYDEF=PASS" | Add-Content bindprobe\probe.txt
+
+          $f=$app.CreateForm()
+          $f.RecordSource='T_Test'
+          $ctl=$app.CreateControl($f.Name,109,0,'','Name',500,500,2500,400)
+          $app.DoCmd.Save(2,'F_Test')
+          $app.DoCmd.Close(2,'F_Test',1)
+          "CREATE_FORM=PASS" | Add-Content bindprobe\probe.txt
+
+          $r=$app.CreateReport()
+          $r.RecordSource='T_Test'
+          $ctl2=$app.CreateReportControl($r.Name,109,0,'','Name',500,500,2500,400)
+          $app.DoCmd.Save(3,'R_Test')
+          $app.DoCmd.Close(3,'R_Test',1)
+          "CREATE_REPORT=PASS" | Add-Content bindprobe\probe.txt
+
+          foreach($o in $app.CurrentProject.AllForms){ "FORM=$($o.Name)" | Add-Content bindprobe\probe.txt }
+          foreach($o in $app.CurrentProject.AllReports){ "REPORT=$($o.Name)" | Add-Content bindprobe\probe.txt }
+          foreach($o in $app.CurrentData.AllQueries){ "QUERY=$($o.Name)" | Add-Content bindprobe\probe.txt }
+
+          $app.CloseCurrentDatabase()
+          $app.Quit()
+          Start-Sleep 2
+          Get-Item $db | Select Name,Length,LastWriteTime | Format-List | Out-String | Add-Content bindprobe\probe.txt
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: access-7368991-full-bind-probe
+          path: bindprobe/
+          if-no-files-found: error
