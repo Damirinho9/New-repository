@@ -1,0 +1,179 @@
+name: access-7368991-bindmoniker-loadfromtext
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/access-7368991-bindmoniker-loadfromtext.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Install Access Runtime
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force bindprobe | Out-Null
+          Invoke-WebRequest -Uri "https://officecdn.microsoft.com/pr/wsus/setup.exe" -OutFile bindprobe\setup.exe -UseBasicParsing
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="Current">
+              <Product ID="AccessRuntimeRetail"><Language ID="en-us" /></Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content bindprobe\config.xml -Encoding UTF8
+          $p=Start-Process bindprobe\setup.exe -ArgumentList "/configure bindprobe\config.xml" -Wait -PassThru
+          if($p.ExitCode -ne 0){throw "ODT=$($p.ExitCode)"}
+
+      - name: Create blank ACCDB and object definitions
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Resolve-Path bindprobe).Path
+          $db=Join-Path $root 'bind_test.accdb'
+          $cat=New-Object -ComObject ADOX.Catalog
+          $cat.Create("Provider=Microsoft.ACE.OLEDB.16.0;Data Source=$db;Jet OLEDB:Engine Type=5")
+          [Runtime.InteropServices.Marshal]::FinalReleaseComObject($cat)|Out-Null
+          $cn=New-Object -ComObject ADODB.Connection
+          $cn.Open("Provider=Microsoft.ACE.OLEDB.16.0;Data Source=$db")
+          $cn.Execute("CREATE TABLE T_Test (ID COUNTER CONSTRAINT PK_T_Test PRIMARY KEY, Name TEXT(50))")|Out-Null
+          $cn.Execute("INSERT INTO T_Test(Name) VALUES('Runtime import test')")|Out-Null
+          $cn.Close()
+          @'
+          Version =21
+          VersionRequired =20
+          Begin Form
+              RecordSource ="T_Test"
+              Width =7200
+              Caption ="Runtime imported form"
+              Begin
+                  Begin Section
+                      Height =1800
+                      Name ="Detail"
+                      Begin
+                          Begin TextBox
+                              Left =1800
+                              Top =600
+                              Width =3600
+                              Height =360
+                              Name ="txtName"
+                              ControlSource ="Name"
+                              Begin
+                                  Begin Label
+                                      Left =300
+                                      Top =600
+                                      Width =1300
+                                      Height =360
+                                      Name ="lblName"
+                                      Caption ="Name"
+                                  End
+                              End
+                          End
+                      End
+                  End
+              End
+          End
+          '@ | Set-Content bindprobe\F_Test.form -Encoding UTF8
+          @'
+          Version =21
+          VersionRequired =20
+          Begin Report
+              RecordSource ="T_Test"
+              Width =7200
+              Caption ="Runtime imported report"
+              Begin
+                  Begin Section
+                      Height =1800
+                      Name ="Detail"
+                      Begin
+                          Begin TextBox
+                              Left =1800
+                              Top =600
+                              Width =3600
+                              Height =360
+                              Name ="txtName"
+                              ControlSource ="Name"
+                              Begin
+                                  Begin Label
+                                      Left =300
+                                      Top =600
+                                      Width =1300
+                                      Height =360
+                                      Name ="lblName"
+                                      Caption ="Name"
+                                  End
+                              End
+                          End
+                      End
+                  End
+              End
+          End
+          '@ | Set-Content bindprobe\R_Test.report -Encoding UTF8
+
+      - name: Launch Runtime and bind to moniker
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Continue'
+          $root=(Resolve-Path bindprobe).Path
+          $db=Join-Path $root 'bind_test.accdb'
+          $exe='C:\Program Files\Microsoft Office\root\Office16\MSACCESS.EXE'
+          $p=Start-Process $exe -ArgumentList ('"' + $db + '" /runtime') -PassThru
+          try{$null=$p.WaitForInputIdle(60000)}catch{}
+          Start-Sleep 4
+          "PID=$($p.Id) EXITED=$($p.HasExited)" | Set-Content bindprobe\result.txt
+          try {
+            $app=[Runtime.InteropServices.Marshal]::BindToMoniker($db)
+            "BIND=PASS type=$($app.GetType().FullName)" | Add-Content bindprobe\result.txt
+          } catch {
+            "BIND=FAIL $($_.Exception.ToString())" | Add-Content bindprobe\result.txt
+            Stop-Process -Name MSACCESS -Force -ErrorAction SilentlyContinue
+            exit 1
+          }
+          try {
+            $d=$app.CurrentDb()
+            $q=$d.CreateQueryDef("Q_Test","SELECT * FROM T_Test;");$q.Close()
+            "QUERYDEF=PASS" | Add-Content bindprobe\result.txt
+          } catch { "QUERYDEF=FAIL $($_.Exception.Message)" | Add-Content bindprobe\result.txt }
+
+          try {
+            $f=$app.CreateForm()
+            $f.RecordSource='T_Test'
+            $c=$app.CreateControl($f.Name,109,0,'','Name',500,500,2500,400)
+            $app.DoCmd.Save(2,'F_Create')
+            $app.DoCmd.Close(2,'F_Create',1)
+            "CREATE_FORM=PASS" | Add-Content bindprobe\result.txt
+          } catch { "CREATE_FORM=FAIL $($_.Exception.Message)" | Add-Content bindprobe\result.txt }
+
+          try {
+            $app.LoadFromText(2,'F_Import',(Join-Path $root 'F_Test.form'))
+            "LOAD_FORM=PASS" | Add-Content bindprobe\result.txt
+          } catch { "LOAD_FORM=FAIL $($_.Exception.Message)" | Add-Content bindprobe\result.txt }
+
+          try {
+            $app.LoadFromText(3,'R_Import',(Join-Path $root 'R_Test.report'))
+            "LOAD_REPORT=PASS" | Add-Content bindprobe\result.txt
+          } catch { "LOAD_REPORT=FAIL $($_.Exception.Message)" | Add-Content bindprobe\result.txt }
+
+          foreach($o in $app.CurrentProject.AllForms){ "FORM=$($o.Name)" | Add-Content bindprobe\result.txt }
+          foreach($o in $app.CurrentProject.AllReports){ "REPORT=$($o.Name)" | Add-Content bindprobe\result.txt }
+          foreach($o in $app.CurrentData.AllQueries){ "QUERY=$($o.Name)" | Add-Content bindprobe\result.txt }
+          try{$app.CloseCurrentDatabase()}catch{}
+          try{$app.Quit()}catch{}
+          Start-Sleep 2
+          Get-Item $db | Select Name,Length,LastWriteTime | Format-List | Out-String | Add-Content bindprobe\result.txt
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: access-7368991-bindmoniker-loadfromtext
+          path: bindprobe/
+          if-no-files-found: error
