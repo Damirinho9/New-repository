@@ -1,0 +1,169 @@
+name: access-7368991-vbe-focus-probe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/access-7368991-vbe-focus-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Install full Access Retail
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force focusprobe | Out-Null
+          Invoke-WebRequest -Uri "https://officecdn.microsoft.com/pr/wsus/setup.exe" -OutFile focusprobe\setup.exe -UseBasicParsing
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="Current">
+              <Product ID="AccessRetail"><Language ID="en-us" /></Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Property Name="AUTOACTIVATE" Value="0" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content focusprobe\config.xml -Encoding UTF8
+          $p=Start-Process focusprobe\setup.exe -ArgumentList "/configure focusprobe\config.xml" -Wait -PassThru
+          if($p.ExitCode -ne 0){throw "ODT=$($p.ExitCode)"}
+
+      - name: Create blank DB and builder
+        shell: powershell
+        run: |
+          $root=(Resolve-Path focusprobe).Path
+          $db=Join-Path $root 'focus.accdb'
+          $cat=New-Object -ComObject ADOX.Catalog
+          $cat.Create("Provider=Microsoft.ACE.OLEDB.16.0;Data Source=$db;Jet OLEDB:Engine Type=5")
+          [Runtime.InteropServices.Marshal]::FinalReleaseComObject($cat)|Out-Null
+          Remove-Variable cat -ErrorAction SilentlyContinue
+          [GC]::Collect();[GC]::WaitForPendingFinalizers()
+          @'
+          Attribute VB_Name = "FocusBuilder"
+          Option Compare Database
+          Option Explicit
+          Public Sub Run()
+              On Error GoTo EH
+              Dim db As DAO.Database, f As Form, c As Control, tmp As String
+              Set db=CurrentDb
+              db.Execute "CREATE TABLE T_Test (ID COUNTER PRIMARY KEY, Name TEXT(50));", dbFailOnError
+              db.Execute "INSERT INTO T_Test(Name) VALUES('works');", dbFailOnError
+              Set f=CreateForm()
+              tmp=f.Name
+              f.RecordSource="T_Test"
+              Set c=CreateControl(tmp, acTextBox, acDetail, , "Name", 800, 500, 3000, 400)
+              DoCmd.Save acForm,tmp
+              DoCmd.Close acForm,tmp,acSaveYes
+              DoCmd.Rename "F_Test",acForm,tmp
+              Open CurrentProject.Path & "\builder_ok.txt" For Output As #1
+              Print #1,"PASS"
+              Close #1
+              Application.Quit acQuitSaveAll
+              Exit Sub
+          EH:
+              Open CurrentProject.Path & "\builder_ok.txt" For Output As #1
+              Print #1,"FAIL " & Err.Number & " " & Err.Description
+              Close #1
+              Application.Quit acQuitSaveAll
+          End Sub
+          '@ | Set-Content focusprobe\FocusBuilder.bas -Encoding Unicode
+
+      - name: Force VBE focus and run
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @'
+          using System;
+          using System.Text;
+          using System.Runtime.InteropServices;
+          using System.Collections.Generic;
+          public static class Win {
+            public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+            [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lp);
+            [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr hWnd, StringBuilder s, int n);
+            [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr hWnd, out int pid);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int n);
+          }
+          '@
+          function Get-Windows {
+            $list=New-Object System.Collections.Generic.List[object]
+            $cb=[Win+EnumWindowsProc]{
+              param([IntPtr]$h,[IntPtr]$l)
+              if([Win]::IsWindowVisible($h)){
+                $sb=New-Object Text.StringBuilder 512
+                [void][Win]::GetWindowText($h,$sb,512)
+                $pid2=0;[void][Win]::GetWindowThreadProcessId($h,[ref]$pid2)
+                if($sb.Length -gt 0){$list.Add([pscustomobject]@{Hwnd=$h;Pid=$pid2;Title=$sb.ToString()})}
+              }
+              return $true
+            }
+            [void][Win]::EnumWindows($cb,[IntPtr]::Zero)
+            return $list
+          }
+          function Shot($name){
+            $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp=New-Object Drawing.Bitmap $b.Width,$b.Height
+            $g=[Drawing.Graphics]::FromImage($bmp);$g.CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size)
+            $bmp.Save((Join-Path (Resolve-Path focusprobe).Path $name),[Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose();$bmp.Dispose()
+          }
+          $root=(Resolve-Path focusprobe).Path
+          $db=Join-Path $root 'focus.accdb'
+          $bas=Join-Path $root 'FocusBuilder.bas'
+          $trusted='HKCU:\Software\Microsoft\Office\16.0\Access\Security\Trusted Locations\Location99'
+          New-Item -Path $trusted -Force|Out-Null
+          New-ItemProperty -Path $trusted -Name Path -Value ($root+'\') -PropertyType String -Force|Out-Null
+          New-ItemProperty -Path $trusted -Name AllowSubfolders -Value 1 -PropertyType DWord -Force|Out-Null
+          $p=Start-Process 'C:\Program Files\Microsoft Office\root\Office16\MSACCESS.EXE' -ArgumentList ('"'+$db+'"') -PassThru
+          try{$null=$p.WaitForInputIdle(60000)}catch{}
+          Start-Sleep 8
+          Get-Windows | Format-Table -AutoSize | Out-String -Width 400 | Set-Content focusprobe\windows_before.txt
+          $ws=New-Object -ComObject WScript.Shell
+          $null=$ws.AppActivate($p.Id)
+          [Windows.Forms.SendKeys]::SendWait('%{F11}')
+          Start-Sleep 5
+          $wins=Get-Windows
+          $wins | Format-Table -AutoSize | Out-String -Width 400 | Set-Content focusprobe\windows_after_altf11.txt
+          $vbe=$wins | Where-Object {$_.Title -match 'Visual Basic|VBA|Microsoft Visual'} | Select-Object -First 1
+          if(!$vbe){Shot 'no_vbe.png';throw 'VBE window not found'}
+          [void][Win]::ShowWindow($vbe.Hwnd,9)
+          [void][Win]::SetForegroundWindow($vbe.Hwnd)
+          Start-Sleep 2
+          [Windows.Forms.SendKeys]::SendWait('^g')
+          Start-Sleep 2
+          Shot 'vbe_immediate.png'
+          $im=Join-Path $root 'immediate_ok.txt'
+          $cmd='Open "'+$im+'" For Output As #1: Print #1, "IMMEDIATE_PASS": Close #1'
+          [Windows.Forms.Clipboard]::SetText($cmd)
+          [Windows.Forms.SendKeys]::SendWait('^v');[Windows.Forms.SendKeys]::SendWait('{ENTER}')
+          Start-Sleep 3
+          if(!(Test-Path $im)){Shot 'immediate_failed.png';throw 'Immediate window command did not execute'}
+          $cmd='Application.LoadFromText 5, "FocusBuilder", "'+$bas+'"'
+          [Windows.Forms.Clipboard]::SetText($cmd)
+          [Windows.Forms.SendKeys]::SendWait('^v');[Windows.Forms.SendKeys]::SendWait('{ENTER}')
+          Start-Sleep 4
+          [Windows.Forms.Clipboard]::SetText('FocusBuilder.Run')
+          [Windows.Forms.SendKeys]::SendWait('^v');[Windows.Forms.SendKeys]::SendWait('{ENTER}')
+          $deadline=(Get-Date).AddMinutes(3)
+          while((Get-Date)-lt $deadline -and !(Test-Path (Join-Path $root 'builder_ok.txt'))){Start-Sleep 2}
+          if(!(Test-Path (Join-Path $root 'builder_ok.txt'))){Shot 'builder_no_result.png';throw 'Builder did not run'}
+          $body=Get-Content focusprobe\builder_ok.txt -Raw
+          if($body -notmatch '^PASS'){throw "Builder failed: $body"}
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: access-7368991-vbe-focus-probe
+          path: focusprobe/
+          if-no-files-found: error
