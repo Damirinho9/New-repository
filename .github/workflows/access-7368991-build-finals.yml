@@ -1,0 +1,139 @@
+name: access-7368991-build-finals
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/access-7368991-build-finals.yml"
+      - ".github/scripts/build_access_7368991.ps1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install full Microsoft Access
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force bootstrap,out,work | Out-Null
+          Invoke-WebRequest -Uri "https://officecdn.microsoft.com/pr/wsus/setup.exe" -OutFile bootstrap\setup.exe -UseBasicParsing
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="Current">
+              <Product ID="AccessRetail"><Language ID="en-us" /></Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content bootstrap\config.xml -Encoding UTF8
+          $p=Start-Process bootstrap\setup.exe -ArgumentList "/configure bootstrap\config.xml" -Wait -PassThru
+          "ODT_EXIT=$($p.ExitCode)" | Set-Content work\bootstrap.txt
+          if($p.ExitCode -ne 0){throw "Office Deployment Tool failed: $($p.ExitCode)"}
+          $exe='C:\Program Files\Microsoft Office\root\Office16\MSACCESS.EXE'
+          if(!(Test-Path $exe)){throw "MSACCESS.EXE not found after AccessRetail installation"}
+          "MSACCESS=$exe" | Add-Content work\bootstrap.txt
+
+      - name: Unlock Access and build both final databases
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $exe='C:\Program Files\Microsoft Office\root\Office16\MSACCESS.EXE'
+          $p=Start-Process $exe -PassThru
+          Start-Sleep 10
+
+          Add-Type -AssemblyName UIAutomationClient
+          Add-Type -AssemblyName UIAutomationTypes
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int X,int Y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e);' -Name NativeMouse -Namespace Win32 -ErrorAction SilentlyContinue
+
+          function Click-ByName([string[]]$names){
+            $desktop=[System.Windows.Automation.AutomationElement]::RootElement
+            $all=$desktop.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
+            foreach($n in $names){
+              foreach($e in $all){
+                try{
+                  if($e.Current.Name -eq $n -and $e.Current.IsEnabled){
+                    $pat=$null
+                    if($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$pat)){
+                      $pat.Invoke()
+                      "CLICKED=$n" | Add-Content work\bootstrap.txt
+                      return $true
+                    }
+                    $r=$e.Current.BoundingRectangle
+                    if($r.Width -gt 0 -and $r.Height -gt 0){
+                      $x=[int]($r.X+$r.Width/2);$y=[int]($r.Y+$r.Height/2)
+                      [Win32.NativeMouse]::SetCursorPos($x,$y)|Out-Null
+                      [Win32.NativeMouse]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+                      [Win32.NativeMouse]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+                      "CLICKED_MOUSE=$n" | Add-Content work\bootstrap.txt
+                      return $true
+                    }
+                  }
+                }catch{}
+              }
+            }
+            return $false
+          }
+
+          for($i=0;$i -lt 6;$i++){
+            $hit=Click-ByName @('Skip for now','Accept','Continue','Next','Got it','No, thanks','Not now','Close')
+            Start-Sleep 3
+            if(!$hit -and $i -ge 2){break}
+          }
+
+          try{
+            $app=[Runtime.InteropServices.Marshal]::GetActiveObject('Access.Application')
+            'GET_ACTIVE_OBJECT=PASS' | Add-Content work\bootstrap.txt
+          }catch{
+            "GET_ACTIVE_OBJECT=FAIL $($_.Exception.Message)" | Add-Content work\bootstrap.txt
+            throw
+          }
+
+          $out=(Resolve-Path out).Path
+          $work=(Resolve-Path work).Path
+          try{
+            & .\.github\scripts\build_access_7368991.ps1 -App $app -OutDir $out -WorkDir $work
+            'BUILDER_EXIT=PASS' | Add-Content work\bootstrap.txt
+          }catch{
+            "BUILDER_EXIT=FAIL $($_.Exception.ToString())" | Add-Content work\bootstrap.txt
+            throw
+          }finally{
+            try{$app.Quit()}catch{}
+            Stop-Process -Name MSACCESS -Force -ErrorAction SilentlyContinue
+          }
+
+          $expected=@('Кадры.accdb','Географическая.accdb')
+          foreach($name in $expected){
+            $fp=Join-Path $out $name
+            if(!(Test-Path $fp)){throw "Missing final file: $name"}
+            $fi=Get-Item $fp
+            if($fi.Length -lt 100000){throw "Final ACCDB unexpectedly small: $name ($($fi.Length) bytes)"}
+            "$name $($fi.Length)" | Add-Content work\final-files.txt
+          }
+
+      - name: Upload final ACCDB files
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7368991-FINAL
+          path: |
+            out/Кадры.accdb
+            out/Географическая.accdb
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7368991-diagnostics
+          path: |
+            work/
+          if-no-files-found: warn
