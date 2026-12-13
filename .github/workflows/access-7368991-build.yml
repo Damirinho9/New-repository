@@ -1,0 +1,75 @@
+name: access-7368991-build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/access-7368991-build.yml"
+      - "scripts/build_access_7368991.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install full Microsoft Access 2021 Volume
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force access_install | Out-Null
+          Invoke-WebRequest -Uri "https://officecdn.microsoft.com/pr/wsus/setup.exe" -OutFile access_install\setup.exe -UseBasicParsing
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="PerpetualVL2021">
+              <Product ID="Access2021Volume"><Language ID="en-us" /></Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content access_install\config.xml -Encoding UTF8
+          $p=Start-Process access_install\setup.exe -ArgumentList "/configure access_install\config.xml" -Wait -PassThru
+          if($p.ExitCode -ne 0){ throw "Office Deployment Tool exit=$($p.ExitCode)" }
+          if(!(Test-Path 'C:\Program Files\Microsoft Office\root\Office16\MSACCESS.EXE')){ throw 'MSACCESS.EXE not found after install' }
+
+      - name: Install Python automation dependencies
+        shell: powershell
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pywin32 psutil pillow
+          git clone --depth 1 https://github.com/unmateria/MCP-Access.git mcp-access
+
+      - name: Build and verify native Access databases
+        shell: powershell
+        env:
+          MCP_ACCESS_SHIFT_BYPASS: "0"
+          MCP_ACCESS_EXCLUSIVE: "0"
+        run: |
+          python scripts\build_access_7368991.py
+
+      - name: Show verification
+        if: always()
+        shell: powershell
+        run: |
+          if(Test-Path output\build.log){ Get-Content output\build.log -Tail 200 }
+          Get-ChildItem output -ErrorAction SilentlyContinue | Select-Object Name,Length,LastWriteTime | Format-Table -AutoSize
+          Get-Content output\Кадры_verify.json -ErrorAction SilentlyContinue
+          Get-Content output\Географическая_verify.json -ErrorAction SilentlyContinue
+
+      - name: Upload final databases
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: access-7368991-final
+          path: |
+            output/Кадры.accdb
+            output/Географическая.accdb
+            output/Кадры_verify.json
+            output/Географическая_verify.json
+            output/build.log
+          if-no-files-found: error
