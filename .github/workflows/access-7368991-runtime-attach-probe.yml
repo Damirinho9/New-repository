@@ -1,0 +1,132 @@
+name: access-7368991-runtime-attach-probe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/access-7368991-runtime-attach-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - name: Install Microsoft Access Runtime
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force probe2 | Out-Null
+          Invoke-WebRequest -Uri "https://officecdn.microsoft.com/pr/wsus/setup.exe" -OutFile probe2\setup.exe -UseBasicParsing
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="Current">
+              <Product ID="AccessRuntimeRetail"><Language ID="en-us" /></Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content probe2\config.xml -Encoding UTF8
+          $p = Start-Process probe2\setup.exe -ArgumentList "/configure probe2\config.xml" -Wait -PassThru
+          "ODT_EXIT=$($p.ExitCode)" | Set-Content probe2\install.txt
+          if ($p.ExitCode -ne 0) { throw "ODT failed: $($p.ExitCode)" }
+
+      - name: Create blank ACCDB with ACE
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $db=(Join-Path (Resolve-Path probe2).Path 'attach_test.accdb')
+          $providers=@('Microsoft.ACE.OLEDB.16.0','Microsoft.ACE.OLEDB.12.0')
+          $ok=$false
+          foreach($prov in $providers){
+            try{
+              $cat=New-Object -ComObject ADOX.Catalog
+              $cat.Create("Provider=$prov;Data Source=$db;Jet OLEDB:Engine Type=5")
+              [Runtime.InteropServices.Marshal]::FinalReleaseComObject($cat)|Out-Null
+              "ADOX_PROVIDER=$prov" | Set-Content probe2\adox.txt
+              $ok=$true
+              break
+            }catch{
+              "FAIL $prov :: $($_.Exception.Message)" | Add-Content probe2\adox.txt
+            }
+          }
+          if(!$ok){throw 'Could not create ACCDB using ACE/ADOX'}
+
+      - name: Launch Runtime with database and attach automation
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Resolve-Path probe2).Path
+          $db=Join-Path $root 'attach_test.accdb'
+          $cands=@(
+            'C:\Program Files\Microsoft Office\root\Office16\MSACCESS.EXE',
+            'C:\Program Files (x86)\Microsoft Office\root\Office16\MSACCESS.EXE',
+            'C:\Program Files\Microsoft Office\Office16\MSACCESS.EXE',
+            'C:\Program Files (x86)\Microsoft Office\Office16\MSACCESS.EXE'
+          )
+          $exe=$cands|Where-Object{Test-Path $_}|Select-Object -First 1
+          if(!$exe){throw 'MSACCESS.EXE not found'}
+          "MSACCESS=$exe" | Set-Content probe2\runtime.txt
+          $p=Start-Process $exe -ArgumentList ('"' + $db + '" /runtime') -PassThru
+          Start-Sleep 12
+          "PID=$($p.Id) EXITED=$($p.HasExited)" | Add-Content probe2\runtime.txt
+          try{
+            $app=[Runtime.InteropServices.Marshal]::GetActiveObject('Access.Application')
+            'GET_ACTIVE_OBJECT=PASS' | Add-Content probe2\runtime.txt
+          }catch{
+            "GET_ACTIVE_OBJECT=FAIL $($_.Exception.Message)" | Add-Content probe2\runtime.txt
+            throw
+          }
+
+          try{
+            $dbx=$app.CurrentDb()
+            $dbx.Execute("CREATE TABLE T_Test (ID COUNTER CONSTRAINT PK_T_Test PRIMARY KEY, Name TEXT(50));")
+            $dbx.Execute("INSERT INTO T_Test (Name) VALUES ('ok');")
+            $q=$dbx.CreateQueryDef("Q_Test","SELECT * FROM T_Test;")
+            $q.Close()
+            'TABLE_QUERY=PASS' | Add-Content probe2\runtime.txt
+          }catch{
+            "TABLE_QUERY=FAIL $($_.Exception.Message)" | Add-Content probe2\runtime.txt
+          }
+
+          try{
+            $f=$app.CreateForm()
+            $f.RecordSource='T_Test'
+            $ctl=$app.CreateControl($f.Name,109,0,'','Name',500,500,2500,400)
+            $app.DoCmd.Save(2,'F_Test')
+            $app.DoCmd.Close(2,'F_Test',1)
+            'CREATE_FORM=PASS' | Add-Content probe2\runtime.txt
+          }catch{
+            "CREATE_FORM=FAIL $($_.Exception.Message)" | Add-Content probe2\runtime.txt
+          }
+
+          try{
+            $r=$app.CreateReport()
+            $r.RecordSource='T_Test'
+            $ctl2=$app.CreateReportControl($r.Name,109,0,'','Name',500,500,2500,400)
+            $app.DoCmd.Save(3,'R_Test')
+            $app.DoCmd.Close(3,'R_Test',1)
+            'CREATE_REPORT=PASS' | Add-Content probe2\runtime.txt
+          }catch{
+            "CREATE_REPORT=FAIL $($_.Exception.Message)" | Add-Content probe2\runtime.txt
+          }
+
+          foreach($o in $app.CurrentProject.AllForms){ "FORM=$($o.Name)" | Add-Content probe2\runtime.txt }
+          foreach($o in $app.CurrentProject.AllReports){ "REPORT=$($o.Name)" | Add-Content probe2\runtime.txt }
+          foreach($o in $app.CurrentData.AllQueries){ "QUERY=$($o.Name)" | Add-Content probe2\runtime.txt }
+
+          try{$app.CloseCurrentDatabase()}catch{}
+          try{$app.Quit()}catch{}
+          Start-Sleep 2
+          Get-Item $db | Select-Object Name,Length,LastWriteTime | Format-List | Out-String | Add-Content probe2\runtime.txt
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: access-7368991-runtime-attach-probe
+          path: probe2/
+          if-no-files-found: error
