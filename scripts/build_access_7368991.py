@@ -286,7 +286,6 @@ def create_simple_form(app, final_name, record_source, fields, default_view=0, w
             else:
                 add_text(app, auto, fld, x, 450, w, 300)
             x += w + 120
-        safe_set(f.Section(AC_DETAIL),'Height',1400 if ole_field else 850)
         safe_set(f,'Width',max(width,x+200))
     else:
         for fld, lab, w in fields:
@@ -304,7 +303,6 @@ def create_simple_form(app, final_name, record_source, fields, default_view=0, w
             else:
                 add_text(app, auto, fld, 2600, y, max(2600,w), 300, label=lab)
             y += 430
-        safe_set(f.Section(AC_DETAIL),'Height',y+200)
     app.DoCmd.Save(AC_FORM, auto)
     app.DoCmd.Close(AC_FORM, auto, AC_SAVE_NO)
     if auto != final_name:
@@ -326,7 +324,6 @@ def create_subform_physical(app):
     sf=app.CreateControl(auto, AC_SUBFORM, AC_DETAIL, '', '', 300, y+150, 8200, 3200)
     sf.SourceObject='Form.Физическая география - Климат'
     sf.LinkMasterFields='Страна'; sf.LinkChildFields='Страна'
-    safe_set(f.Section(AC_DETAIL),'Height',y+3600)
     app.DoCmd.Save(AC_FORM,auto); app.DoCmd.Close(AC_FORM,auto,AC_SAVE_NO); app.DoCmd.Rename('Физическая география',AC_FORM,auto)
     log('form created: Физическая география')
 
@@ -340,7 +337,6 @@ def create_report(app, final_name, record_source, fields, title=None, group_fiel
         pass
     try:
         if r.Section(AC_HEADER):
-            r.Section(AC_HEADER).Height=500
             lab=app.CreateReportControl(auto,AC_LABEL,AC_HEADER,'','',250,100,8500,350); lab.Caption=title or final_name; safe_set(lab,'FontSize',14); safe_set(lab,'FontBold',True)
     except Exception:
         pass
@@ -348,7 +344,6 @@ def create_report(app, final_name, record_source, fields, title=None, group_fiel
         idx=app.CreateGroupLevel(auto,group_field,True,False)
         try:
             r.GroupLevel(idx).SortOrder=False
-            r.Section(AC_GROUP1_HEADER).Height=420
             g=app.CreateReportControl(auto,AC_TEXTBOX,AC_GROUP1_HEADER,'',group_field,300,70,5000,300)
             safe_set(g,'FontBold',True); safe_set(g,'FontSize',11)
         except Exception:
@@ -363,16 +358,12 @@ def create_report(app, final_name, record_source, fields, title=None, group_fiel
             add_label(app,auto,lab,300,y,2600,300,report=True)
             add_text(app,auto,fld,3000,y,4200,300,report=True)
             y+=420
-        r.Section(AC_DETAIL).Height=y+150
     else:
         x=250
         for fld,lab,w in fields:
             add_label(app,auto,lab,x,20,w,260,report=True,section=AC_PAGE_HEADER)
             add_text(app,auto,fld,x,80,w,300,report=True,section=AC_DETAIL)
             x+=w+80
-        try:r.Section(AC_PAGE_HEADER).Height=330
-        except Exception: pass
-        r.Section(AC_DETAIL).Height=380
         safe_set(r,'Width',max(9000,x+200))
     app.DoCmd.Save(AC_REPORT,auto); app.DoCmd.Close(AC_REPORT,auto,AC_SAVE_NO)
     if auto != final_name: app.DoCmd.Rename(final_name,AC_REPORT,auto)
