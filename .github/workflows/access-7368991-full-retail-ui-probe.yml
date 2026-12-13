@@ -1,0 +1,74 @@
+name: access-7368991-full-retail-ui-probe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/access-7368991-full-retail-ui-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - name: Install full Access Retail
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force uiprobe | Out-Null
+          Invoke-WebRequest -Uri "https://officecdn.microsoft.com/pr/wsus/setup.exe" -OutFile uiprobe\setup.exe -UseBasicParsing
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="Current">
+              <Product ID="AccessRetail"><Language ID="en-us" /></Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Property Name="AUTOACTIVATE" Value="0" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content uiprobe\config.xml -Encoding UTF8
+          $p=Start-Process uiprobe\setup.exe -ArgumentList "/configure uiprobe\config.xml" -Wait -PassThru
+          if($p.ExitCode -ne 0){throw "ODT=$($p.ExitCode)"}
+
+      - name: Launch Access and capture UI
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Continue'
+          New-Item -Path 'HKCU:\Software\Microsoft\Office\16.0\Common\General' -Force | Out-Null
+          New-ItemProperty -Path 'HKCU:\Software\Microsoft\Office\16.0\Common\General' -Name 'ShownFirstRunOptin' -Value 1 -PropertyType DWord -Force | Out-Null
+          $root=(Resolve-Path uiprobe).Path
+          $db=Join-Path $root 'ui_test.accdb'
+          $cat=New-Object -ComObject ADOX.Catalog
+          $cat.Create("Provider=Microsoft.ACE.OLEDB.16.0;Data Source=$db;Jet OLEDB:Engine Type=5")
+          [Runtime.InteropServices.Marshal]::FinalReleaseComObject($cat)|Out-Null
+          $exe='C:\Program Files\Microsoft Office\root\Office16\MSACCESS.EXE'
+          $p=Start-Process $exe -ArgumentList ('"' + $db + '"') -PassThru
+          Start-Sleep 15
+          Get-Process -Name MSACCESS -ErrorAction SilentlyContinue |
+            Select-Object Id,ProcessName,MainWindowTitle,Responding,Path |
+            Format-List | Out-String -Width 400 | Set-Content uiprobe\process.txt
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          try {
+            $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height
+            $g=[System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
+            $bmp.Save((Join-Path $root 'desktop.png'),[System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose();$bmp.Dispose()
+          } catch { $_.Exception.ToString() | Set-Content uiprobe\screenshot_error.txt }
+          Get-ChildItem 'HKCU:\Software\Microsoft\Office\16.0\Common\Licensing' -ErrorAction SilentlyContinue |
+            Out-String | Set-Content uiprobe\licensing_registry.txt
+          Stop-Process -Name MSACCESS -Force -ErrorAction SilentlyContinue
+
+      - name: Upload UI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: access-7368991-full-retail-ui-probe
+          path: uiprobe/
+          if-no-files-found: error
