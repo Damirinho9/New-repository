@@ -47,6 +47,8 @@ jobs:
       - name: Build and verify native Access databases
         shell: powershell
         env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: "utf-8"
           MCP_ACCESS_SHIFT_BYPASS: "0"
           MCP_ACCESS_EXCLUSIVE: "0"
         run: |
