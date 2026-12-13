@@ -1,0 +1,93 @@
+name: access-7368991-full-access-ui-probe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/access-7368991-full-access-ui-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - name: Install full AccessRetail
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force ui_probe | Out-Null
+          Invoke-WebRequest -Uri "https://officecdn.microsoft.com/pr/wsus/setup.exe" -OutFile ui_probe\setup.exe -UseBasicParsing
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="Current">
+              <Product ID="AccessRetail"><Language ID="en-us" /></Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content ui_probe\config.xml -Encoding UTF8
+          $p=Start-Process ui_probe\setup.exe -ArgumentList "/configure ui_probe\config.xml" -Wait -PassThru
+          if($p.ExitCode -ne 0){throw "ODT=$($p.ExitCode)"}
+
+      - name: Launch Access and capture UI
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Continue'
+          $exe='C:\Program Files\Microsoft Office\root\Office16\MSACCESS.EXE'
+          if(!(Test-Path $exe)){throw 'MSACCESS not found'}
+          $p=Start-Process $exe -PassThru
+          Start-Sleep 15
+          Get-Process -ErrorAction SilentlyContinue | Where-Object {
+            $_.ProcessName -match 'MSACCESS|OfficeClickToRun|Licensing' -or $_.MainWindowTitle
+          } | Select-Object Id,ProcessName,MainWindowTitle,Responding,Path |
+            Format-List | Out-String -Width 500 | Set-Content ui_probe\processes.txt
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          try{
+            $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height
+            $g=[System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
+            $bmp.Save("$((Resolve-Path ui_probe).Path)\desktop.png",[System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose();$bmp.Dispose()
+          }catch{$_|Out-String|Set-Content ui_probe\screenshot_error.txt}
+
+          Add-Type -AssemblyName UIAutomationClient
+          Add-Type -AssemblyName UIAutomationTypes
+          try{
+            $root=[System.Windows.Automation.AutomationElement]::RootElement
+            $wins=$root.FindAll([System.Windows.Automation.TreeScope]::Children,[System.Windows.Automation.Condition]::TrueCondition)
+            $lines=@()
+            foreach($w in $wins){
+              try{
+                $c=$w.Current
+                if($c.ProcessId -eq $p.Id -or $c.Name -match 'Access|Microsoft|Office|License|Sign in|Activate'){
+                  $r=$c.BoundingRectangle
+                  $lines+=("WINDOW Name=[{0}] Type={1} Class=[{2}] PID={3} Rect={4},{5},{6},{7}" -f $c.Name,$c.ControlType.ProgrammaticName,$c.ClassName,$c.ProcessId,[int]$r.X,[int]$r.Y,[int]$r.Width,[int]$r.Height)
+                  $els=$w.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
+                  foreach($e in $els){
+                    try{
+                      $cc=$e.Current
+                      if($cc.Name -or $cc.ControlType.ProgrammaticName -match 'Button|Edit|Text'){
+                        $rr=$cc.BoundingRectangle
+                        $lines+=("  Name=[{0}] Type={1} AutoId=[{2}] Class=[{3}] Enabled={4} Rect={5},{6},{7},{8}" -f $cc.Name,$cc.ControlType.ProgrammaticName,$cc.AutomationId,$cc.ClassName,$cc.IsEnabled,[int]$rr.X,[int]$rr.Y,[int]$rr.Width,[int]$rr.Height)
+                      }
+                    }catch{}
+                  }
+                }
+              }catch{}
+            }
+            $lines|Set-Content ui_probe\uia.txt -Encoding UTF8
+          }catch{$_|Out-String|Set-Content ui_probe\uia_error.txt}
+          Stop-Process -Name MSACCESS -Force -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: access-7368991-full-access-ui-probe
+          path: ui_probe/
+          if-no-files-found: error
