@@ -1,0 +1,106 @@
+name: access-7368991-attach-variants
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/access-7368991-attach-variants.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - name: Install Access Runtime
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force probe3 | Out-Null
+          Invoke-WebRequest -Uri "https://officecdn.microsoft.com/pr/wsus/setup.exe" -OutFile probe3\setup.exe -UseBasicParsing
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="Current">
+              <Product ID="AccessRuntimeRetail"><Language ID="en-us" /></Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content probe3\config.xml -Encoding UTF8
+          $p=Start-Process probe3\setup.exe -ArgumentList "/configure probe3\config.xml" -Wait -PassThru
+          if($p.ExitCode -ne 0){throw "ODT=$($p.ExitCode)"}
+
+      - name: Create blank ACCDB
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $db=(Join-Path (Resolve-Path probe3).Path 'variants.accdb')
+          $cat=New-Object -ComObject ADOX.Catalog
+          $cat.Create("Provider=Microsoft.ACE.OLEDB.16.0;Data Source=$db;Jet OLEDB:Engine Type=5")
+          [Runtime.InteropServices.Marshal]::FinalReleaseComObject($cat)|Out-Null
+          $cn=New-Object -ComObject ADODB.Connection
+          $cn.Open("Provider=Microsoft.ACE.OLEDB.16.0;Data Source=$db")
+          $cn.Execute("CREATE TABLE T_Test (ID COUNTER PRIMARY KEY, Name TEXT(50))")|Out-Null
+          $cn.Execute("INSERT INTO T_Test (Name) VALUES ('ok')")|Out-Null
+          $cn.Close()
+
+      - name: Launch Runtime and test attachment variants
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Continue'
+          $root=(Resolve-Path probe3).Path
+          $db=Join-Path $root 'variants.accdb'
+          $exe='C:\Program Files\Microsoft Office\root\Office16\MSACCESS.EXE'
+          $p=Start-Process $exe -ArgumentList ('"' + $db + '" /runtime') -PassThru
+          Start-Sleep 12
+          "PID=$($p.Id) EXITED=$($p.HasExited)" | Set-Content probe3\variants.txt
+
+          try {
+            $a=[Runtime.InteropServices.Marshal]::GetActiveObject('Access.Application')
+            "ROT=PASS type=$($a.GetType().FullName)" | Add-Content probe3\variants.txt
+          } catch { "ROT=FAIL $($_.Exception.Message)" | Add-Content probe3\variants.txt }
+
+          try {
+            Add-Type -AssemblyName Microsoft.VisualBasic
+            $a2=[Microsoft.VisualBasic.Interaction]::GetObject($db,$null)
+            "VB_GETOBJECT_PATH=PASS type=$($a2.GetType().FullName)" | Add-Content probe3\variants.txt
+            try{$a2.CurrentDb().Execute("CREATE TABLE T_FromVB (ID INTEGER)") ; "VB_EXEC=PASS"|Add-Content probe3\variants.txt}catch{"VB_EXEC=FAIL $($_.Exception.Message)"|Add-Content probe3\variants.txt}
+          } catch { "VB_GETOBJECT_PATH=FAIL $($_.Exception.Message)" | Add-Content probe3\variants.txt }
+
+          try {
+            Add-Type -AssemblyName Microsoft.VisualBasic
+            $a3=[Microsoft.VisualBasic.Interaction]::GetObject('','Access.Application')
+            "VB_GETOBJECT_CLASS=PASS type=$($a3.GetType().FullName)" | Add-Content probe3\variants.txt
+          } catch { "VB_GETOBJECT_CLASS=FAIL $($_.Exception.Message)" | Add-Content probe3\variants.txt }
+
+          try {
+            $a4=New-Object -ComObject Access.Application
+            "CREATE_AFTER_LAUNCH=PASS type=$($a4.GetType().FullName)" | Add-Content probe3\variants.txt
+            try{$a4.Quit()}catch{}
+          } catch { "CREATE_AFTER_LAUNCH=FAIL $($_.Exception.Message)" | Add-Content probe3\variants.txt }
+
+          @'
+          On Error Resume Next
+          Set a = GetObject(WScript.Arguments(0))
+          If Err.Number <> 0 Then
+            WScript.Echo "VBS_PATH_FAIL " & Hex(Err.Number) & " " & Err.Description
+            WScript.Quit 1
+          End If
+          WScript.Echo "VBS_PATH_PASS " & TypeName(a)
+          WScript.Echo "CurrentProject=" & a.CurrentProject.FullName
+          '@ | Set-Content probe3\getobj.vbs -Encoding ASCII
+          cscript //nologo probe3\getobj.vbs "$db" 2>&1 | Tee-Object probe3\vbs.txt
+
+          Get-Process MSACCESS -ErrorAction SilentlyContinue | Select-Object Id,MainWindowTitle,Responding,Path | Format-List | Out-String | Add-Content probe3\variants.txt
+          Stop-Process -Name MSACCESS -Force -ErrorAction SilentlyContinue
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: access-7368991-attach-variants
+          path: probe3/
+          if-no-files-found: error
