@@ -1,0 +1,105 @@
+name: access-7368991-native-probe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/access-7368991-native-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - name: Install Microsoft Access Runtime
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force access_probe | Out-Null
+          Invoke-WebRequest -Uri "https://officecdn.microsoft.com/pr/wsus/setup.exe" -OutFile access_probe\setup.exe -UseBasicParsing
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="Current">
+              <Product ID="AccessRuntimeRetail">
+                <Language ID="en-us" />
+              </Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content access_probe\config.xml -Encoding UTF8
+          $p = Start-Process access_probe\setup.exe -ArgumentList "/configure access_probe\config.xml" -Wait -PassThru
+          "ODT_EXIT=$($p.ExitCode)" | Set-Content access_probe\install.txt
+          if ($p.ExitCode -ne 0) { throw "ODT failed: $($p.ExitCode)" }
+
+      - name: Probe Access COM and native object creation
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = (Resolve-Path access_probe).Path
+          $dbPath = Join-Path $out "native_test.accdb"
+          $log = New-Object System.Collections.Generic.List[string]
+          try {
+            $app = New-Object -ComObject Access.Application
+            $log.Add("ACCESS_COM=PASS")
+            $app.Visible = $false
+            $app.NewCurrentDatabase($dbPath)
+            $log.Add("NEW_ACCDB=PASS")
+
+            $db = $app.CurrentDb()
+            $db.Execute("CREATE TABLE T_Test (ID COUNTER CONSTRAINT PK_T_Test PRIMARY KEY, Name TEXT(50));")
+            $db.Execute("INSERT INTO T_Test (Name) VALUES ('ok');")
+            $log.Add("TABLE_SQL=PASS")
+
+            $q = $db.CreateQueryDef("Q_Test", "SELECT * FROM T_Test;")
+            $q.Close()
+            $log.Add("QUERYDEF=PASS")
+
+            try {
+              $form = $app.CreateForm()
+              $form.RecordSource = "T_Test"
+              $tb = $app.CreateControl($form.Name, 109, 0, "", "Name", 500, 500, 2500, 400)
+              $app.DoCmd.Save(2, "F_Test")
+              $app.DoCmd.Close(2, "F_Test", 1)
+              $log.Add("CREATE_FORM=PASS")
+            } catch {
+              $log.Add("CREATE_FORM=FAIL " + $_.Exception.Message)
+            }
+
+            try {
+              $report = $app.CreateReport()
+              $report.RecordSource = "T_Test"
+              $rtb = $app.CreateReportControl($report.Name, 109, 0, "", "Name", 500, 500, 2500, 400)
+              $app.DoCmd.Save(3, "R_Test")
+              $app.DoCmd.Close(3, "R_Test", 1)
+              $log.Add("CREATE_REPORT=PASS")
+            } catch {
+              $log.Add("CREATE_REPORT=FAIL " + $_.Exception.Message)
+            }
+
+            $names = @()
+            foreach ($o in $app.CurrentProject.AllForms) { $names += "FORM=" + $o.Name }
+            foreach ($o in $app.CurrentProject.AllReports) { $names += "REPORT=" + $o.Name }
+            foreach ($o in $app.CurrentData.AllQueries) { $names += "QUERY=" + $o.Name }
+            $log.AddRange([string[]]$names)
+
+            $app.CloseCurrentDatabase()
+            $app.Quit()
+          } catch {
+            $log.Add("FATAL=" + $_.Exception.ToString())
+            if ($app) { try { $app.Quit() } catch {} }
+          }
+          $log | Set-Content access_probe\probe.txt -Encoding UTF8
+          Get-Item $dbPath -ErrorAction SilentlyContinue | Select-Object Name,Length,LastWriteTime | Format-List | Out-String | Add-Content access_probe\probe.txt
+
+      - name: Upload probe
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: access-7368991-native-probe
+          path: access_probe/
+          if-no-files-found: error
