@@ -2,6 +2,12 @@
 import os, sys, time, threading, subprocess, traceback, json, shutil
 from pathlib import Path
 
+try:
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+except Exception:
+    pass
+
 ROOT = Path(os.environ.get('GITHUB_WORKSPACE', '.')).resolve()
 OUT = ROOT / 'output'
 OUT.mkdir(exist_ok=True)
