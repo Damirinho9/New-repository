@@ -679,3 +679,4 @@ if __name__=='__main__':
         except Exception: pass
         STOP_WATCHDOG.set()
         raise
+# trigger utf8 production rerun
