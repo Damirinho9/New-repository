@@ -1,0 +1,134 @@
+name: access-7368991-full-retail-attach-design
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/access-7368991-full-retail-attach-design.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Install full Access Retail
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force fullattach | Out-Null
+          Invoke-WebRequest -Uri "https://officecdn.microsoft.com/pr/wsus/setup.exe" -OutFile fullattach\setup.exe -UseBasicParsing
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="Current">
+              <Product ID="AccessRetail"><Language ID="en-us" /></Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Property Name="AUTOACTIVATE" Value="0" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content fullattach\config.xml -Encoding UTF8
+          $p=Start-Process fullattach\setup.exe -ArgumentList "/configure fullattach\config.xml" -Wait -PassThru
+          if($p.ExitCode -ne 0){throw "ODT=$($p.ExitCode)"}
+
+      - name: Create blank database in isolated process
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $db=(Join-Path (Resolve-Path fullattach).Path 'design_test.accdb')
+          $cat=New-Object -ComObject ADOX.Catalog
+          $cat.Create("Provider=Microsoft.ACE.OLEDB.16.0;Data Source=$db;Jet OLEDB:Engine Type=5")
+          [Runtime.InteropServices.Marshal]::FinalReleaseComObject($cat)|Out-Null
+          Remove-Variable cat -ErrorAction SilentlyContinue
+          [GC]::Collect();[GC]::WaitForPendingFinalizers()
+          if(!(Test-Path $db)){throw 'ACCDB not created'}
+
+      - name: Launch full Access and attach COM
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Continue'
+          $root=(Resolve-Path fullattach).Path
+          $db=Join-Path $root 'design_test.accdb'
+          $exe='C:\Program Files\Microsoft Office\root\Office16\MSACCESS.EXE'
+          $p=Start-Process $exe -ArgumentList ('"' + $db + '"') -PassThru
+          try{$null=$p.WaitForInputIdle(60000)}catch{}
+          Start-Sleep 5
+          "PID=$($p.Id) EXITED=$($p.HasExited)" | Set-Content fullattach\result.txt
+
+          $app=$null
+          try {
+            $app=[Runtime.InteropServices.Marshal]::GetActiveObject('Access.Application')
+            'GETACTIVE=PASS' | Add-Content fullattach\result.txt
+          } catch {
+            "GETACTIVE=FAIL $($_.Exception.Message)" | Add-Content fullattach\result.txt
+          }
+          if(-not $app){
+            try {
+              $app=[Runtime.InteropServices.Marshal]::BindToMoniker($db)
+              'BIND=PASS' | Add-Content fullattach\result.txt
+            } catch {
+              "BIND=FAIL $($_.Exception.Message)" | Add-Content fullattach\result.txt
+            }
+          }
+          if(-not $app){
+            Get-Process -Name MSACCESS -ErrorAction SilentlyContinue | Select Id,MainWindowTitle,Responding,Path | Format-List | Out-String | Add-Content fullattach\result.txt
+            exit 1
+          }
+
+          try {
+            $d=$app.CurrentDb()
+            $d.Execute("CREATE TABLE T_Test (ID COUNTER CONSTRAINT PK_T_Test PRIMARY KEY, Name TEXT(50));")
+            $d.Execute("INSERT INTO T_Test(Name) VALUES('native design works');")
+            $q=$d.CreateQueryDef("Q_Test","SELECT * FROM T_Test;");$q.Close()
+            'TABLE_QUERY=PASS' | Add-Content fullattach\result.txt
+          } catch { "TABLE_QUERY=FAIL $($_.Exception.Message)" | Add-Content fullattach\result.txt }
+
+          try {
+            $f=$app.CreateForm()
+            $f.RecordSource='T_Test'
+            $f.Caption='Native form'
+            $c=$app.CreateControl($f.Name,109,0,'','Name',1200,600,3000,400)
+            $c.Name='txtName'
+            $app.DoCmd.Save(2,'F_Test')
+            $app.DoCmd.Close(2,'F_Test',1)
+            'CREATE_FORM=PASS' | Add-Content fullattach\result.txt
+          } catch { "CREATE_FORM=FAIL $($_.Exception.Message)" | Add-Content fullattach\result.txt }
+
+          try {
+            $r=$app.CreateReport()
+            $r.RecordSource='T_Test'
+            $r.Caption='Native report'
+            $c2=$app.CreateReportControl($r.Name,109,0,'','Name',1200,600,3000,400)
+            $c2.Name='txtName'
+            $app.DoCmd.Save(3,'R_Test')
+            $app.DoCmd.Close(3,'R_Test',1)
+            'CREATE_REPORT=PASS' | Add-Content fullattach\result.txt
+          } catch { "CREATE_REPORT=FAIL $($_.Exception.Message)" | Add-Content fullattach\result.txt }
+
+          foreach($o in $app.CurrentProject.AllForms){ "FORM=$($o.Name)" | Add-Content fullattach\result.txt }
+          foreach($o in $app.CurrentProject.AllReports){ "REPORT=$($o.Name)" | Add-Content fullattach\result.txt }
+          foreach($o in $app.CurrentData.AllQueries){ "QUERY=$($o.Name)" | Add-Content fullattach\result.txt }
+
+          try{$app.DoCmd.OpenForm('F_Test',0)}catch{"OPEN_FORM=FAIL $($_.Exception.Message)"|Add-Content fullattach\result.txt}
+          Start-Sleep 2
+          try{$app.DoCmd.Close(2,'F_Test',2)}catch{}
+          try{$app.DoCmd.OpenReport('R_Test',2)}catch{"OPEN_REPORT=FAIL $($_.Exception.Message)"|Add-Content fullattach\result.txt}
+          Start-Sleep 2
+          try{$app.DoCmd.Close(3,'R_Test',2)}catch{}
+          'OPEN_OBJECTS_DONE' | Add-Content fullattach\result.txt
+
+          try{$app.CloseCurrentDatabase()}catch{}
+          try{$app.Quit()}catch{}
+          Start-Sleep 2
+          Get-Item $db | Select Name,Length,LastWriteTime | Format-List | Out-String | Add-Content fullattach\result.txt
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: access-7368991-full-retail-attach-design
+          path: fullattach/
+          if-no-files-found: error
