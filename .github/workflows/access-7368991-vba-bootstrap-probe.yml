@@ -1,0 +1,144 @@
+name: access-7368991-vba-bootstrap-probe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/access-7368991-vba-bootstrap-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Install full Access Retail
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force vbaprobe | Out-Null
+          Invoke-WebRequest -Uri "https://officecdn.microsoft.com/pr/wsus/setup.exe" -OutFile vbaprobe\setup.exe -UseBasicParsing
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="Current">
+              <Product ID="AccessRetail"><Language ID="en-us" /></Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Property Name="AUTOACTIVATE" Value="0" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content vbaprobe\config.xml -Encoding UTF8
+          $p=Start-Process vbaprobe\setup.exe -ArgumentList "/configure vbaprobe\config.xml" -Wait -PassThru
+          if($p.ExitCode -ne 0){throw "ODT=$($p.ExitCode)"}
+
+      - name: Create blank database and VBA builder
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Resolve-Path vbaprobe).Path
+          $db=Join-Path $root 'bootstrap_test.accdb'
+          $cat=New-Object -ComObject ADOX.Catalog
+          $cat.Create("Provider=Microsoft.ACE.OLEDB.16.0;Data Source=$db;Jet OLEDB:Engine Type=5")
+          [Runtime.InteropServices.Marshal]::FinalReleaseComObject($cat)|Out-Null
+          Remove-Variable cat -ErrorAction SilentlyContinue
+          [GC]::Collect();[GC]::WaitForPendingFinalizers()
+          @'
+          Attribute VB_Name = "Builder"
+          Option Compare Database
+          Option Explicit
+
+          Public Sub Run()
+              On Error GoTo EH
+              Dim db As DAO.Database
+              Dim q As DAO.QueryDef
+              Dim f As Form
+              Dim r As Report
+              Dim c As Control
+              Dim outPath As String
+              outPath = CurrentProject.Path & "\vba_result.txt"
+              Set db = CurrentDb
+              db.Execute "CREATE TABLE T_Test (ID COUNTER CONSTRAINT PK_T PRIMARY KEY, Name TEXT(50));", dbFailOnError
+              db.Execute "INSERT INTO T_Test(Name) VALUES('VBA native works');", dbFailOnError
+              Set q = db.CreateQueryDef("Q_Test", "SELECT * FROM T_Test;")
+              q.Close
+              Set f = CreateForm()
+              f.RecordSource = "T_Test"
+              f.Caption = "Native VBA form"
+              Set c = CreateControl(f.Name, acTextBox, acDetail, , "Name", 1200, 600, 3000, 400)
+              c.Name = "txtName"
+              DoCmd.Save acForm, "F_Test"
+              DoCmd.Close acForm, "F_Test", acSaveYes
+              Set r = CreateReport()
+              r.RecordSource = "T_Test"
+              r.Caption = "Native VBA report"
+              Set c = CreateReportControl(r.Name, acTextBox, acDetail, , "Name", 1200, 600, 3000, 400)
+              c.Name = "txtName"
+              DoCmd.Save acReport, "R_Test"
+              DoCmd.Close acReport, "R_Test", acSaveYes
+              Open outPath For Output As #1
+              Print #1, "PASS"
+              Print #1, "FORMS=" & CurrentProject.AllForms.Count
+              Print #1, "REPORTS=" & CurrentProject.AllReports.Count
+              Print #1, "QUERIES=" & CurrentData.AllQueries.Count
+              Close #1
+              DoCmd.Quit acQuitSaveAll
+              Exit Sub
+          EH:
+              On Error Resume Next
+              Open CurrentProject.Path & "\vba_result.txt" For Output As #1
+              Print #1, "FAIL " & Err.Number & " " & Err.Description
+              Close #1
+              DoCmd.Quit acQuitSaveAll
+          End Sub
+          '@ | Set-Content vbaprobe\Builder.bas -Encoding Unicode
+
+      - name: Launch Access and bootstrap through VBA Immediate Window
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          Add-Type -AssemblyName System.Windows.Forms
+          $root=(Resolve-Path vbaprobe).Path
+          $db=Join-Path $root 'bootstrap_test.accdb'
+          $bas=Join-Path $root 'Builder.bas'
+          $trusted='HKCU:\Software\Microsoft\Office\16.0\Access\Security\Trusted Locations\Location99'
+          New-Item -Path $trusted -Force | Out-Null
+          New-ItemProperty -Path $trusted -Name Path -Value ($root + '\') -PropertyType String -Force | Out-Null
+          New-ItemProperty -Path $trusted -Name AllowSubfolders -Value 1 -PropertyType DWord -Force | Out-Null
+          $exe='C:\Program Files\Microsoft Office\root\Office16\MSACCESS.EXE'
+          $p=Start-Process $exe -ArgumentList ('"' + $db + '"') -PassThru
+          try{$null=$p.WaitForInputIdle(60000)}catch{}
+          Start-Sleep 8
+          $ws=New-Object -ComObject WScript.Shell
+          if(-not $ws.AppActivate($p.Id)){ throw 'Could not activate Access window' }
+          Start-Sleep 1
+          [System.Windows.Forms.SendKeys]::SendWait('%{F11}')
+          Start-Sleep 5
+          [System.Windows.Forms.SendKeys]::SendWait('^g')
+          Start-Sleep 2
+          $cmd1='Application.LoadFromText 5, "Builder", "' + $bas.Replace('\','\\') + '"'
+          [System.Windows.Forms.Clipboard]::SetText($cmd1)
+          [System.Windows.Forms.SendKeys]::SendWait('^v')
+          [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+          Start-Sleep 3
+          [System.Windows.Forms.Clipboard]::SetText('Builder.Run')
+          [System.Windows.Forms.SendKeys]::SendWait('^v')
+          [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+          $deadline=(Get-Date).AddMinutes(3)
+          while((Get-Date)-lt $deadline -and !(Test-Path (Join-Path $root 'vba_result.txt'))){ Start-Sleep 2 }
+          if(!(Test-Path (Join-Path $root 'vba_result.txt'))){
+            Get-Process MSACCESS -ErrorAction SilentlyContinue | Select Id,MainWindowTitle,Responding,Path | Format-List | Out-String | Set-Content vbaprobe\process.txt
+            throw 'VBA result file not created'
+          }
+          Get-Content vbaprobe\vba_result.txt
+          if((Get-Content vbaprobe\vba_result.txt -Raw) -notmatch '^PASS'){throw 'VBA builder reported failure'}
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: access-7368991-vba-bootstrap-probe
+          path: vbaprobe/
+          if-no-files-found: error
