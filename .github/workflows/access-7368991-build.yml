@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/access-7368991-build.yml"
-      - "scripts/build_access_7368991.py"
+      - "scripts/build_access_7368991.py"\n      - "scripts/audit_access_7368991.py"
   workflow_dispatch:
 
 permissions:
@@ -53,6 +53,24 @@ jobs:
           MCP_ACCESS_EXCLUSIVE: "0"
         run: |
           python scripts\build_access_7368991.py
+
+      - name: Visual audit of forms and reports
+        shell: powershell
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: "utf-8"
+          MCP_ACCESS_SHIFT_BYPASS: "0"
+          MCP_ACCESS_EXCLUSIVE: "0"
+        run: |
+          python scripts\audit_access_7368991.py
+
+      - name: Upload visual audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: access-7368991-audit
+          path: output/audit/
+          if-no-files-found: warn
 
       - name: Show verification
         if: always()
