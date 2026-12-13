@@ -1,11 +1,11 @@
-$ErrorActionPreference = 'Stop'
-Set-StrictMode -Version 2
-
 param(
   [Parameter(Mandatory=$true)][object]$App,
   [Parameter(Mandatory=$true)][string]$OutDir,
   [Parameter(Mandatory=$true)][string]$WorkDir
 )
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 2
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 New-Item -ItemType Directory -Force $WorkDir | Out-Null
@@ -231,8 +231,9 @@ function Build-Kadry([object]$app,[string]$path) {
     @('Павлова','Алёна','Игоревна','ул. Березовая, д. 12, кв. 24','8-916-111-40-04',0,'1993-08-16',1,$false,80,5,4)
   )
   foreach($p in $people) {
+    $sex = if($p[8]){-1}else{0}
     $sql="INSERT INTO [Сотрудники] ([Фамилия],[Имя],[Отчество],[Адрес],[Телефон_дом],[Дети],[Дата_рожд],[Семейное_положение],[Пол],[Надбавка],[Код отдела],[Код должности]) VALUES ("+
-      (Q $p[0])+","+(Q $p[1])+","+(Q $p[2])+","+(Q $p[3])+","+(Q $p[4])+","+$p[5]+","+(D ([datetime]$p[6]))+","+$p[7]+","+($(if($p[8]){-1}else{0}))+","+$p[9]+","+$p[10]+","+$p[11]+")"
+      (Q $p[0])+","+(Q $p[1])+","+(Q $p[2])+","+(Q $p[3])+","+(Q $p[4])+","+$p[5]+","+(D ([datetime]$p[6]))+","+$p[7]+","+$sex+","+$p[9]+","+$p[10]+","+$p[11]+")"
     Exec $db $sql
   }
   Add-Relation $db 'Должности_Сотрудники' 'Должности' 'Код должности' 'Сотрудники' 'Код должности' 0
@@ -367,7 +368,7 @@ function Build-Geo([object]$app,[string]$path,[string]$flagDir) {
   Save-Rename-Form $app $fm 'Физическая география'
 
   New-TabularReport $app 'Самые жаркие страны' 'Самые жаркие страны' @('Страна','Регион','Средняя температура июля','Средняя температура января','Среднегодовой уровень осадков, мм')
-  New-ColumnReport $app 'Население_отчет' 'Население' @('Страна','Численность чел','Плотность чел/кв км','Религия','Национальность')
+  New-ColumnReport $app 'Население' 'Население' @('Страна','Численность чел','Плотность чел/кв км','Религия','Национальность')
   New-TabularReport $app 'Республики' 'Устройство' @('Страна','Государственное устройство','Государственный язык')
 
   $flags=New-FlagBitmaps $flagDir
