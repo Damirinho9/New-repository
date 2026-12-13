@@ -329,29 +329,17 @@ def create_subform_physical(app):
 
 
 def create_report(app, final_name, record_source, fields, title=None, group_field=None, sort_field=None, sort_desc=False, single_column=False):
-    r=app.CreateReport(); auto=r.Name; r.RecordSource=record_source; safe_set(r,'Caption',title or final_name); safe_set(r,'Width',10000)
-    # Add report header if possible
-    try:
-        app.RunCommand(37)  # acCmdReportHdrFtr
-    except Exception:
-        pass
-    try:
-        if r.Section(AC_HEADER):
-            lab=app.CreateReportControl(auto,AC_LABEL,AC_HEADER,'','',250,100,8500,350); lab.Caption=title or final_name; safe_set(lab,'FontSize',14); safe_set(lab,'FontBold',True)
-    except Exception:
-        pass
+    r=app.CreateReport(); auto=r.Name; r.RecordSource=record_source
+    safe_set(r,'Caption',title or final_name); safe_set(r,'Width',10000)
+    # Grouping is created natively, but avoid indexed Report.Section/GroupLevel
+    # accessors because late-bound pywin32 can expose them inconsistently.
     if group_field:
-        idx=app.CreateGroupLevel(auto,group_field,True,False)
         try:
-            r.GroupLevel(idx).SortOrder=False
+            app.CreateGroupLevel(auto,group_field,True,False)
             g=app.CreateReportControl(auto,AC_TEXTBOX,AC_GROUP1_HEADER,'',group_field,300,70,5000,300)
             safe_set(g,'FontBold',True); safe_set(g,'FontSize',11)
-        except Exception:
-            pass
-    if sort_field:
-        idx2=app.CreateGroupLevel(auto,sort_field,False,False)
-        try: r.GroupLevel(idx2).SortOrder=bool(sort_desc)
-        except Exception: pass
+        except Exception as e:
+            log(f'group header warning for {final_name}: {e}')
     if single_column:
         y=200
         for fld,lab,w in fields:
@@ -361,7 +349,10 @@ def create_report(app, final_name, record_source, fields, title=None, group_fiel
     else:
         x=250
         for fld,lab,w in fields:
-            add_label(app,auto,lab,x,20,w,260,report=True,section=AC_PAGE_HEADER)
+            try:
+                add_label(app,auto,lab,x,20,w,260,report=True,section=AC_PAGE_HEADER)
+            except Exception:
+                pass
             add_text(app,auto,fld,x,80,w,300,report=True,section=AC_DETAIL)
             x+=w+80
         safe_set(r,'Width',max(9000,x+200))
@@ -426,7 +417,7 @@ def build_staff(path: Path):
     create_relation(db,'Должности_Сотрудники','Должности','Сотрудники','Код должности','Код должности',False)
     create_relation(db,'Отделы_Сотрудники','Отделы','Сотрудники','Код отдела','Код отдела',False)
     sql_all=("SELECT Сотрудники.[Код сотрудника], Сотрудники.Фамилия, Сотрудники.Имя, Отделы.Отдел, Должности.Должность, Сотрудники.Надбавка "
-             "FROM (Отделы INNER JOIN Сотрудники ON Отделы.[Код отдела]=Сотрудники.[Код отдела]) INNER JOIN Должности ON Сотрудники.[Код должности]=Должности.[Код должности];")
+             "FROM (Отделы INNER JOIN Сотрудники ON Отделы.[Код отдела]=Сотрудники.[Код отдела]) INNER JOIN Должности ON Сотрудники.[Код должности]=Должности.[Код должности] ORDER BY Отделы.Отдел, Сотрудники.Надбавка DESC;")
     add_query(db,'Запрос_Все сотрудники',sql_all); add_query(db,'Все сотрудники',sql_all)
     create_simple_form(app,'Штатное расписание','Должности',[
         ('Код должности','Код',900),('Должность','Должность',3000),('Оклад','Оклад',1600)
@@ -603,7 +594,7 @@ def verify_db(path: Path, expected, expected_counts=None, require_ole=False):
     query_rows={}
     for qn in queries:
         try:
-            rs=db.OpenRecordset(ident(qn))
+            rs=db.QueryDefs(qn).OpenRecordset()
             n=0
             if not rs.BOF:
                 rs.MoveLast(); n=rs.RecordCount
