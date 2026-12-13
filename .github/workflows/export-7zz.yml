@@ -1,0 +1,29 @@
+name: Export 7zz for local RAR inspection
+
+on:
+  push:
+    branches: [tmp-rar-extractor-20261213]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install 7zip
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y 7zip
+          BIN=$(command -v 7zz || command -v 7z)
+          test -x "$BIN"
+          cp "$BIN" ./7zz
+          chmod +x ./7zz
+          ./7zz i | head -40
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sevenzip-linux-x64
+          path: 7zz
