@@ -1,4 +1,4 @@
-name: Export 7zz for local RAR inspection
+name: Export 7zip runtime for local RAR inspection
 
 on:
   push:
@@ -13,18 +13,17 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install 7zip
+      - name: Install 7zip runtime
         run: |
           set -euxo pipefail
           sudo apt-get update
           sudo apt-get install -y 7zip
-          BIN=/usr/lib/7zip/7z
-          test -x "$BIN"
-          cp -L "$BIN" ./7zz
-          chmod +x ./7zz
-          ls -lh ./7zz
-          ./7zz i | head -40
+          test -x /usr/lib/7zip/7z
+          mkdir -p sevenzip-runtime
+          cp -a /usr/lib/7zip/. sevenzip-runtime/
+          find sevenzip-runtime -maxdepth 3 -type f -printf '%p %s bytes\n'
+          ./sevenzip-runtime/7z i | head -80
       - uses: actions/upload-artifact@v4
         with:
-          name: sevenzip-linux-x64
-          path: 7zz
+          name: sevenzip-runtime-linux-x64
+          path: sevenzip-runtime/
