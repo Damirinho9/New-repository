@@ -1,0 +1,108 @@
+name: access-7368991-ui-diagnostic
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/access-7368991-ui-diagnostic.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - name: Install Access 2021 Volume
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force diag | Out-Null
+          Invoke-WebRequest -Uri "https://officecdn.microsoft.com/pr/wsus/setup.exe" -OutFile diag\setup.exe -UseBasicParsing
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="PerpetualVL2021">
+              <Product ID="Access2021Volume"><Language ID="en-us" /></Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content diag\config.xml -Encoding UTF8
+          $p=Start-Process diag\setup.exe -ArgumentList "/configure diag\config.xml" -Wait -PassThru
+          if($p.ExitCode -ne 0){throw "ODT=$($p.ExitCode)"}
+
+      - name: Create blank database
+        shell: powershell
+        run: |
+          $db=(Join-Path (Resolve-Path diag).Path 'diag.accdb')
+          $cat=New-Object -ComObject ADOX.Catalog
+          $cat.Create("Provider=Microsoft.ACE.OLEDB.16.0;Data Source=$db;Jet OLEDB:Engine Type=5")
+          [Runtime.InteropServices.Marshal]::FinalReleaseComObject($cat)|Out-Null
+
+      - name: Launch and inspect Access UI
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Continue'
+          $root=(Resolve-Path diag).Path
+          $db=Join-Path $root 'diag.accdb'
+          $exe='C:\Program Files\Microsoft Office\root\Office16\MSACCESS.EXE'
+
+          New-Item -Path 'HKCU:\Software\Microsoft\Office\16.0\Common\General' -Force | Out-Null
+          New-ItemProperty -Path 'HKCU:\Software\Microsoft\Office\16.0\Common\General' -Name 'ShownFirstRunOptin' -Value 1 -PropertyType DWord -Force | Out-Null
+          New-ItemProperty -Path 'HKCU:\Software\Microsoft\Office\16.0\Common\General' -Name 'DisableFirstRunMovie' -Value 1 -PropertyType DWord -Force | Out-Null
+
+          $p=Start-Process $exe -ArgumentList ('"' + $db + '" /nostartup') -PassThru
+          Start-Sleep 15
+          Get-Process -Name MSACCESS -ErrorAction SilentlyContinue |
+            Select-Object Id,ProcessName,MainWindowTitle,Responding,Path |
+            Format-List | Out-String -Width 500 | Set-Content diag\process.txt
+
+          Add-Type -AssemblyName UIAutomationClient
+          Add-Type -AssemblyName UIAutomationTypes
+          $rootel=[System.Windows.Automation.AutomationElement]::RootElement
+          $wins=$rootel.FindAll([System.Windows.Automation.TreeScope]::Children,[System.Windows.Automation.Condition]::TrueCondition)
+          $lines=@()
+          foreach($w in $wins){
+            try{
+              $c=$w.Current
+              if($c.ProcessId -eq $p.Id -or $c.Name -match '(?i)access|office|license|activation|privacy|sign'){
+                $lines += ("WINDOW Name=[{0}] Type={1} Class=[{2}] PID={3} Enabled={4}" -f $c.Name,$c.ControlType.ProgrammaticName,$c.ClassName,$c.ProcessId,$c.IsEnabled)
+                $els=$w.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
+                foreach($e in $els){
+                  try{
+                    $x=$e.Current
+                    if($x.Name -or $x.ControlType.ProgrammaticName -match 'Button|Edit|Text|Pane'){
+                      $r=$x.BoundingRectangle
+                      $lines += ("  Name=[{0}] Type={1} AutoId=[{2}] Class=[{3}] Enabled={4} Rect={5},{6},{7},{8}" -f $x.Name,$x.ControlType.ProgrammaticName,$x.AutomationId,$x.ClassName,$x.IsEnabled,[int]$r.X,[int]$r.Y,[int]$r.Width,[int]$r.Height)
+                    }
+                  }catch{}
+                }
+              }
+            }catch{}
+          }
+          $lines | Set-Content diag\uia.txt -Encoding UTF8
+
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          try{
+            $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height
+            $g=[System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
+            $bmp.Save((Join-Path $root 'desktop.png'),[System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose();$bmp.Dispose()
+          }catch{
+            $_.Exception.ToString() | Set-Content diag\screenshot_error.txt
+          }
+
+          Stop-Process -Name MSACCESS -Force -ErrorAction SilentlyContinue
+
+      - name: Upload diagnostic
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: access-7368991-ui-diagnostic
+          path: diag/
+          if-no-files-found: error
