@@ -1,0 +1,178 @@
+name: access-7368991-mcp-smoke2
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/access-7368991-mcp-smoke2.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: windows-2022
+    timeout-minutes: 24
+    steps:
+      - name: Install Access 2021 Volume
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force mcp_smoke2 | Out-Null
+          Invoke-WebRequest -Uri "https://officecdn.microsoft.com/pr/wsus/setup.exe" -OutFile mcp_smoke2\setup.exe -UseBasicParsing
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="PerpetualVL2021">
+              <Product ID="Access2021Volume"><Language ID="en-us" /></Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content mcp_smoke2\config.xml -Encoding UTF8
+          $p=Start-Process mcp_smoke2\setup.exe -ArgumentList "/configure mcp_smoke2\config.xml" -Wait -PassThru
+          if($p.ExitCode -ne 0){throw "ODT=$($p.ExitCode)"}
+
+      - name: Dismiss Office privacy first-run dialog
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Resolve-Path mcp_smoke2).Path
+          $db=Join-Path $root 'preflight.accdb'
+          $cat=New-Object -ComObject ADOX.Catalog
+          $cat.Create("Provider=Microsoft.ACE.OLEDB.16.0;Data Source=$db;Jet OLEDB:Engine Type=5")
+          [Runtime.InteropServices.Marshal]::FinalReleaseComObject($cat)|Out-Null
+          $exe='C:\Program Files\Microsoft Office\root\Office16\MSACCESS.EXE'
+          $p=Start-Process $exe -ArgumentList ('"' + $db + '" /nostartup') -PassThru
+          Start-Sleep 10
+
+          Add-Type -AssemblyName UIAutomationClient
+          Add-Type -AssemblyName UIAutomationTypes
+          $rootel=[System.Windows.Automation.AutomationElement]::RootElement
+          $wins=$rootel.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
+          $closed=$false
+          foreach($el in $wins){
+            try{
+              $c=$el.Current
+              if($c.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $c.Name -eq 'Close'){
+                $parent=[System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($el)
+                $nearPrivacy=$false
+                for($i=0;$i -lt 6 -and $parent;$i++){
+                  if($parent.Current.Name -eq 'Your privacy matters'){ $nearPrivacy=$true; break }
+                  $parent=[System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($parent)
+                }
+                if($nearPrivacy){
+                  $pat=$el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+                  $pat.Invoke()
+                  $closed=$true
+                  break
+                }
+              }
+            }catch{}
+          }
+          "PRIVACY_DIALOG_CLOSED=$closed" | Set-Content mcp_smoke2\preflight.txt
+          Start-Sleep 5
+          Stop-Process -Name MSACCESS -Force -ErrorAction SilentlyContinue
+          Start-Sleep 2
+          Remove-Item $db -Force -ErrorAction SilentlyContinue
+          if(!$closed){throw 'Privacy dialog was not found/dismissed'}
+
+      - name: Install MCP-Access dependencies
+        shell: powershell
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "mcp>=1.0.0,<2" pywin32 pillow
+          git clone --depth 1 https://github.com/unmateria/MCP-Access.git mcp_access_src
+
+      - name: Write native smoke script
+        shell: powershell
+        run: |
+          @'
+          import os, sys, traceback
+          import pythoncom
+          pythoncom.CoInitialize()
+          sys.path.insert(0, os.path.abspath("mcp_access_src"))
+
+          from mcp_access.database import ac_create_database
+          from mcp_access.code import ac_create_form, ac_list_objects
+          from mcp_access.controls import ac_create_control
+          from mcp_access.core import _Session
+
+          out = os.path.abspath("mcp_smoke2")
+          db = os.path.join(out, "mcp_native.accdb")
+          log = []
+          try:
+              if os.path.exists(db):
+                  os.remove(db)
+              log.append(str(ac_create_database(db)))
+              app = _Session.connect(db)
+              d = app.CurrentDb()
+              d.Execute("CREATE TABLE T_Test (ID COUNTER CONSTRAINT PK_T PRIMARY KEY, Name TEXT(50));")
+              d.Execute("INSERT INTO T_Test(Name) VALUES('ok');")
+              q = d.CreateQueryDef("Q_Test", "SELECT * FROM T_Test;")
+              q.Close()
+              log.append("TABLE_QUERY=PASS")
+
+              log.append(str(ac_create_form(db, "F_Test", has_header=True, record_source="T_Test", default_view=0)))
+              log.append(str(ac_create_control(
+                  db, "form", "F_Test", "TextBox",
+                  {"column_name":"Name","left":1800,"top":600,"width":2500,"height":330},
+                  control_name="txtName", skip_lint=True
+              )))
+              log.append(str(ac_create_control(
+                  db, "form", "F_Test", "Label",
+                  {"left":300,"top":600,"width":1300,"height":330,"Caption":"Name"},
+                  control_name="lblName", skip_lint=True
+              )))
+              log.append("CREATE_FORM=PASS")
+
+              app = _Session.connect(db)
+              rpt = app.CreateReport()
+              auto = rpt.Name
+              rpt.RecordSource = "T_Test"
+              app.DoCmd.Save(3, auto)
+              app.DoCmd.Close(3, auto, 0)
+              app.DoCmd.Rename("R_Test", 3, auto)
+              log.append(str(ac_create_control(
+                  db, "report", "R_Test", "TextBox",
+                  {"column_name":"Name","left":1800,"top":500,"width":2500,"height":330},
+                  control_name="txtName", skip_lint=True
+              )))
+              log.append("CREATE_REPORT=PASS")
+
+              log.append(str(ac_list_objects(db, "all")))
+              _Session.quit()
+          except Exception:
+              log.append("ERROR\n" + traceback.format_exc())
+              try:
+                  _Session.quit()
+              except Exception:
+                  pass
+              raise
+          finally:
+              with open(os.path.join(out, "smoke.txt"), "w", encoding="utf-8") as f:
+                  f.write("\n".join(log))
+              pythoncom.CoUninitialize()
+          '@ | Set-Content mcp_smoke2\smoke.py -Encoding UTF8
+
+      - name: Run bounded smoke
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Continue'
+          $p=Start-Process python -ArgumentList "mcp_smoke2\smoke.py" -RedirectStandardOutput "mcp_smoke2\stdout.txt" -RedirectStandardError "mcp_smoke2\stderr.txt" -PassThru
+          if(-not $p.WaitForExit(150000)){
+            "PYTHON_TIMEOUT=1" | Set-Content mcp_smoke2\timeout.txt
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Stop-Process -Name MSACCESS -Force -ErrorAction SilentlyContinue
+            exit 1
+          }
+          "EXIT=$($p.ExitCode)" | Set-Content mcp_smoke2\exit.txt
+          if($p.ExitCode -ne 0){exit $p.ExitCode}
+
+      - name: Upload smoke
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: access-7368991-mcp-smoke2
+          path: mcp_smoke2/
+          if-no-files-found: error
