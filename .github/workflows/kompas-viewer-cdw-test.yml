@@ -1,0 +1,73 @@
+name: KOMPAS Viewer CDW transplant validation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '950920-viewer/**'
+      - '.github/workflows/kompas-viewer-cdw-test.yml'
+jobs:
+  viewer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install official KOMPAS Viewer v25
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y wget ca-certificates gnupg xvfb openbox x11-apps imagemagick procps file unzip libxcb-res0 libxcb-xkb1 libxcb-xinput0 python3-pip fonts-dejavu-core
+          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
+          sudo bash /tmp/ascon.sh || true
+          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ascon-kompas3d-viewer-v25
+          dpkg -L ascon-kompas3d-viewer-v25 | tee 950920-viewer/viewer-files.txt
+          find /opt/ascon -maxdepth 5 -type f -executable | sort | grep -Ei 'viewer|kompas' | tee 950920-viewer/executables.txt || true
+          grep -R '^Exec=' /usr/share/applications /opt/ascon 2>/dev/null | grep -Ei 'viewer|kompas' | head -100 | tee 950920-viewer/desktop-exec.txt || true
+      - name: Build transplant candidates
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 -m pip install --break-system-packages ezdxf matplotlib numpy
+          python3 950920-native/restore_dxf.py
+          test "$(sha256sum '950920-native/950920_Схема_исправлено.dxf' | awk '{print $1}')" = "20d8c88313237b29d4aa38d6d63e4d206cc908c84b234f8acc685331376a5461"
+          python3 950920-viewer/build_candidates.py | tee 950920-viewer/build.txt
+      - name: Launch viewer and capture candidates
+        shell: bash
+        run: |
+          set -euxo pipefail
+          Xvfb :99 -screen 0 1600x1000x24 -ac >950920-viewer/xvfb.log 2>&1 &
+          XPID=$!
+          export DISPLAY=:99
+          openbox >950920-viewer/openbox.log 2>&1 &
+          sleep 2
+
+          CMD="$(grep -R '^Exec=' /usr/share/applications 2>/dev/null | grep -i 'viewer' | head -1 | sed -E 's/.*Exec=([^ ]+).*/\1/' || true)"
+          if [ -z "$CMD" ]; then
+            CMD="$(find /opt/ascon -type f -executable | grep -Ei 'viewer' | head -1 || true)"
+          fi
+          echo "VIEWER_CMD=$CMD" | tee 950920-viewer/viewer-command.txt
+          test -n "$CMD"
+
+          for f in 950920-viewer/*.cdw; do
+            n="$(basename "$f" .cdw)"
+            echo "=== $n ===" | tee -a 950920-viewer/runs.txt
+            pkill -f "$(basename "$CMD")" || true
+            sleep 1
+            "$CMD" "$PWD/$f" >"950920-viewer/${n}.out" 2>"950920-viewer/${n}.err" &
+            VP=$!
+            sleep 8
+            ps -ef | grep -E 'viewer|kViewer|kompas' | grep -v grep | tee -a 950920-viewer/runs.txt || true
+            xwd -root -silent -display :99 -out "950920-viewer/${n}.xwd" || true
+            convert "950920-viewer/${n}.xwd" "950920-viewer/${n}.png" || true
+            kill "$VP" 2>/dev/null || true
+            sleep 1
+          done
+          kill "$XPID" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 950920-viewer-validation
+          path: 950920-viewer/
+          if-no-files-found: error

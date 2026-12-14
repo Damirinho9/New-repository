@@ -1,0 +1,33 @@
+name: Fetch official commercial KOMPAS v25 CDW shell
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/fetch-commercial-cdw-shell.yml'
+jobs:
+  shell:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install commercial KOMPAS v25 core and collect native sample
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y wget ca-certificates gnupg
+          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
+          sudo bash /tmp/ascon.sh || true
+          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ascon-kompas-graphic-v25 ascon-kompas3d-v25
+          find /opt/ascon/kompas3d-v25/Samples -type f -iname '*.cdw' -printf '%p\n' | tee /tmp/cdw-list.txt
+          SRC="$(find /opt/ascon/kompas3d-v25/Samples -type f -iname 'SAMPLE4.cdw' | head -1)"
+          test -n "$SRC"
+          cp "$SRC" commercial-v25-shell.cdw
+          sha256sum commercial-v25-shell.cdw
+          unzip -t commercial-v25-shell.cdw
+      - uses: actions/upload-artifact@v4
+        with:
+          name: commercial-v25-cdw-shell
+          path: commercial-v25-shell.cdw
