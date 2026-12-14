@@ -5,17 +5,18 @@ on:
     branches: [main]
     paths:
       - 'kompas-linux/**'
+      - '.github/workflows/kompas-linux-probe.yml'
 
 jobs:
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Install X11 helpers
         run: |
           sudo apt-get update
-          sudo apt-get install -y wget ca-certificates xvfb xserver-xephyr openbox unzip procps iproute2
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y wget ca-certificates xvfb xserver-xephyr openbox unzip procps iproute2 wmctrl x11-utils
       - name: Add official ASCON repositories
         run: |
           set -euxo pipefail
@@ -25,9 +26,9 @@ jobs:
       - name: Install minimal KOMPAS Study + SDK
         run: |
           set -euxo pipefail
-          sudo apt-get install -y ascon-kompas-graphic-v25 ascon-kompas-study-v25 ascon-kompas-sdk-v25
-          ls -la /opt/ascon/kompas3d-v25/Bin | head -100
-      - name: Start nested X11 and KOMPAS
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ascon-kompas-graphic-v25 ascon-kompas-study-v25 ascon-kompas-sdk-v25
+          find /opt/ascon/kompas3d-v25/Bin -maxdepth 1 -type f -printf '%f\n' | sort | head -150
+      - name: Start nested X11 and real KOMPAS Study binary
         env:
           HTTP_PROXY: ''
           HTTPS_PROXY: ''
@@ -35,37 +36,49 @@ jobs:
           https_proxy: ''
         run: |
           set -euxo pipefail
-          Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 &
+          Xvfb :99 -screen 0 1600x1000x24 -ac > /tmp/xvfb.log 2>&1 &
           sleep 2
-          DISPLAY=:99 Xephyr :5 -screen 1400x900 -ac > /tmp/xephyr.log 2>&1 &
+          DISPLAY=:99 Xephyr :5 -screen 1400x900 -ac -br -noreset > /tmp/xephyr.log 2>&1 &
           sleep 2
           DISPLAY=:5 openbox > /tmp/openbox.log 2>&1 &
           sleep 2
-          DISPLAY=:5 nohup kompas-study-v25 >/tmp/kompas.log 2>&1 &
-          for i in $(seq 1 75); do
-            if ss -ltnp | grep -Eq 'kStudy|kKompas|kHome'; then break; fi
+          KOMPAS_BIN=/opt/ascon/kompas3d-v25/Bin/kStudy
+          test -x "$KOMPAS_BIN"
+          DISPLAY=:5 dbus-run-session -- "$KOMPAS_BIN" >/tmp/kompas.log 2>&1 &
+          echo $! >/tmp/kompas.pid
+          for i in $(seq 1 90); do
+            ps -ef | grep -E '[k]Study|[k]Kompas|[k]Home' || true
+            ss -ltnp | grep -E 'kStudy|kKompas|kHome' || true
+            if ss -ltnp 2>/dev/null | grep -Eq 'kStudy|kKompas|kHome'; then break; fi
             sleep 2
           done
-          tail -100 /tmp/kompas.log || true
-          ss -ltnp | grep -E 'kStudy|kKompas|kHome' || true
-          ss -ltnp | grep -Eq 'kStudy|kKompas|kHome'
-      - name: Build native FRW
+          DISPLAY=:5 wmctrl -l || true
+          tail -150 /tmp/kompas.log || true
+          ss -ltnp | grep -E 'kStudy|kKompas|kHome'
+      - name: Build and verify native CDW
         env:
           DISPLAY: :5
           KOMPAS_DIR: /opt/ascon/kompas3d-v25
         run: |
+          set -euxo pipefail
           python3 kompas-linux/build_native.py
+          test -s "kompas-linux/950920_Схема_исправлено.cdw"
+          unzip -t "kompas-linux/950920_Схема_исправлено.cdw"
+          grep -q NATIVE_CDW_OK kompas-linux/950920_native_report.txt
+          sha256sum "kompas-linux/950920_Схема_исправлено.cdw"
           test -s kompas-linux/Работа_1_параметрическая.frw
           unzip -t kompas-linux/Работа_1_параметрическая.frw
-          sha256sum kompas-linux/Работа_1_параметрическая.frw
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: kompas-linux-native-result
+          name: native-cdw-950920
           path: |
-            kompas-linux/*.frw
-            kompas-linux/*.txt
+            kompas-linux/950920_Схема_исправлено.cdw
+            kompas-linux/950920_Схема_исправлено.cdw.b64.txt
+            kompas-linux/950920_native_report.txt
             /tmp/kompas.log
             /tmp/xvfb.log
             /tmp/xephyr.log
             /tmp/openbox.log
+          if-no-files-found: warn
+          retention-days: 1

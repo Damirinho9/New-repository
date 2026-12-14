@@ -1,0 +1,280 @@
+name: native-cdw-950920
+
+on:
+  push:
+    branches:
+      - tmp/native-cdw-950920
+  workflow_dispatch:
+
+jobs:
+  build-native-cdw:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Decode corrected DXF
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p out
+          cat tmp-950920/p1.b64 tmp-950920/p2.b64 tmp-950920/p3.b64 | base64 -d > /tmp/scheme.dxf.gz
+          gzip -dc /tmp/scheme.dxf.gz > "/tmp/950920_Схема_исправлено.dxf"
+          file "/tmp/950920_Схема_исправлено.dxf"
+          wc -c "/tmp/950920_Схема_исправлено.dxf"
+
+      - name: Install desktop helpers
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            wget curl gnupg ca-certificates xvfb xserver-xephyr openbox \
+            x11-utils xdotool wmctrl dbus-x11 python3 libxcb-res0 libxcb-xinput0
+
+      - name: Add official ASCON repositories
+        shell: bash
+        run: |
+          set -euxo pipefail
+          wget -O /tmp/ascon-stable.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
+          sudo bash /tmp/ascon-stable.sh || true
+          echo "deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main" | sudo tee /etc/apt/sources.list.d/ascon.list
+          sudo apt-get update
+
+          wget -O /tmp/ascon-personal.sh https://repo.ascon.ru/personal/scripts/ascon-personal-deb.sh
+          sudo bash /tmp/ascon-personal.sh || true
+          echo "deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/personal/deb 1.8_x86-64 main" | sudo tee /etc/apt/sources.list.d/ascon-personal.list
+          sudo apt-get update
+
+          grep -R "repo.ascon.ru" /etc/apt/sources.list /etc/apt/sources.list.d || true
+          apt-cache policy ascon-kompas-graphic-v25 ascon-kompas-study-v25 ascon-kompas-sdk-v25 || true
+
+      - name: Install official KOMPAS-Graphic Study v25
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            ascon-kompas-graphic-v25 ascon-kompas-study-v25 ascon-kompas-sdk-v25
+          find /opt/ascon -maxdepth 5 -type f \( -name kStudy -o -name kKompas -o -name ksapi.py \) -print | tee /tmp/kompas-files.txt
+          echo "---- ldd kStudy ----"
+          ldd /opt/ascon/kompas3d-v25/Bin/kStudy | tee /tmp/kstudy-ldd.txt
+          if grep -q "not found" /tmp/kstudy-ldd.txt; then
+            echo "Missing shared libraries:"
+            grep "not found" /tmp/kstudy-ldd.txt
+            exit 1
+          fi
+          df -h
+
+      - name: Prepare conversion script
+        shell: bash
+        run: |
+          cat > /tmp/convert950920.py <<'PY'
+          import os, sys, time, traceback, pathlib, json
+
+          DXF = "/tmp/950920_Схема_исправлено.dxf"
+          CDW = "/tmp/950920_Схема_исправлено.cdw"
+          LOG = "/tmp/convert950920.json"
+
+          def write_result(obj):
+              pathlib.Path(LOG).write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
+
+          bindirs = [
+              "/opt/ascon/kompas3d-v25/Bin",
+              "/opt/ascon/kompas-graphic-v25/Bin",
+          ]
+          for p in bindirs:
+              if os.path.exists(os.path.join(p, "ksapi.py")):
+                  sys.path.insert(0, p)
+                  break
+
+          result = {"success": False, "steps": [], "dxf": DXF, "cdw": CDW}
+          try:
+              import ksapi
+              try:
+                  from constants import constants as c
+              except Exception:
+                  c = None
+
+              app = None
+              for i in range(120):
+                  try:
+                      app = ksapi.GetKompas()
+                  except Exception as e:
+                      result["steps"].append(f"GetKompas error {type(e).__name__}: {e}")
+                  if app is not None:
+                      break
+                  time.sleep(1)
+              if app is None:
+                  raise RuntimeError("API KOMPAS did not become available within 120 seconds")
+
+              try:
+                  result["application"] = app.GetApplicationName(True)
+              except Exception as e:
+                  result["application_error"] = repr(e)
+
+              docs = app.GetDocuments()
+              doc = None
+
+              # First attempt: native Documents.Open, which invokes the installed DXF importer.
+              try:
+                  result["steps"].append("Documents.Open(DXF)")
+                  doc = docs.Open(DXF, True, False)
+                  result["open_returned"] = doc is not None
+              except Exception as e:
+                  result["open_error"] = f"{type(e).__name__}: {e}"
+
+              # If Open did not work, try the official import converter.
+              if doc is None:
+                  candidates = []
+                  for root in ["/opt/ascon/kompas3d-v25", "/opt/ascon/kompas-graphic-v25"]:
+                      for rel in ["Libs/ImpExp/dwgdxfImp.rtw", "Libs/dwgdxfImp.rtw", "Bin/dwgdxfImp.rtw"]:
+                          p = os.path.join(root, rel)
+                          if os.path.exists(p):
+                              candidates.append(p)
+                  result["converter_candidates"] = candidates
+                  for cp in candidates:
+                      try:
+                          conv = app.GetConverterByPath(cp)
+                          result["steps"].append(f"GetConverterByPath({cp}) -> {conv is not None}")
+                          if conv is not None:
+                              try:
+                                  rv = conv.Convert(DXF, CDW, 0, False)
+                                  result["converter_result"] = rv
+                              except Exception as e:
+                                  result["converter_error"] = f"{type(e).__name__}: {e}"
+                              if os.path.exists(CDW) and os.path.getsize(CDW) > 1024:
+                                  break
+                      except Exception as e:
+                          result["steps"].append(f"converter {cp} failed: {type(e).__name__}: {e}")
+
+              if doc is not None:
+                  try:
+                      result["imported_document_type"] = doc.GetDocumentType()
+                  except Exception as e:
+                      result["document_type_error"] = repr(e)
+                  try:
+                      ok = doc.SaveAs(CDW)
+                      result["saveas_return"] = bool(ok)
+                  except Exception as e:
+                      result["saveas_error"] = f"{type(e).__name__}: {e}"
+
+              if not (os.path.exists(CDW) and os.path.getsize(CDW) > 1024):
+                  raise RuntimeError("KOMPAS did not create a non-empty CDW")
+
+              result["cdw_size"] = os.path.getsize(CDW)
+
+              # Strong validation: reopen the result through KOMPAS and verify drawing type.
+              check = None
+              try:
+                  check = docs.Open(CDW, True, True)
+                  result["reopen_ok"] = check is not None
+                  if check is not None:
+                      result["reopen_document_type"] = check.GetDocumentType()
+                      try:
+                          result["reopen_full_path"] = check.GetFullPath()
+                      except Exception:
+                          pass
+              except Exception as e:
+                  result["reopen_error"] = f"{type(e).__name__}: {e}"
+
+              if check is None:
+                  raise RuntimeError("Created CDW could not be reopened by KOMPAS")
+              if result.get("reopen_document_type") != 1:
+                  raise RuntimeError(f"Reopened file is not a KOMPAS drawing, type={result.get('reopen_document_type')}")
+
+              result["success"] = True
+
+          except Exception as e:
+              result["fatal"] = f"{type(e).__name__}: {e}"
+              result["traceback"] = traceback.format_exc()
+          finally:
+              write_result(result)
+              print(json.dumps(result, ensure_ascii=False, indent=2))
+              sys.exit(0 if result.get("success") else 2)
+          PY
+
+      - name: Start nested display and KOMPAS Study
+        shell: bash
+        run: |
+          set -euxo pipefail
+          Xvfb :99 -screen 0 1920x1080x24 -ac -nolisten tcp >/tmp/xvfb.log 2>&1 &
+          sleep 2
+          DISPLAY=:99 Xephyr :5 -screen 1600x1000 -ac -br -noreset >/tmp/xephyr.log 2>&1 &
+          sleep 3
+          DISPLAY=:5 openbox >/tmp/openbox.log 2>&1 &
+          sleep 2
+
+          KOMPAS_BIN="$(find /opt/ascon -type f -name kStudy -perm -111 | head -n 1)"
+          if [ -z "$KOMPAS_BIN" ]; then
+            echo "kStudy not found"
+            find /opt/ascon -maxdepth 6 -type f | sort | head -n 500
+            exit 1
+          fi
+          echo "KOMPAS_BIN=$KOMPAS_BIN" | tee /tmp/kompas-bin.txt
+
+          export DISPLAY=:5
+          export LANG=ru_RU.UTF-8
+          export LC_ALL=C.UTF-8
+          dbus-run-session -- "$KOMPAS_BIN" >/tmp/kompas.stdout 2>/tmp/kompas.stderr &
+          echo $! >/tmp/kompas.pid
+
+          # Give the Study build time to initialize its built-in licence and API listener.
+          for i in $(seq 1 45); do
+            sleep 2
+            echo "---- probe $i ----"
+            ps -ef | grep -E 'kStudy|kKompas|kompas' | grep -v grep || true
+            ss -ltnp | grep -E 'kStudy|kKompas' || true
+            DISPLAY=:5 wmctrl -l || true
+            if ss -ltnp 2>/dev/null | grep -q 'kStudy'; then
+              break
+            fi
+          done
+
+      - name: Convert corrected DXF to native CDW
+        shell: bash
+        run: |
+          set -o pipefail
+          export DISPLAY=:5
+          timeout 180s python3 /tmp/convert950920.py 2>&1 | tee /tmp/convert.stdout
+          rc=${PIPESTATUS[0]}
+          echo "convert rc=$rc"
+
+          mkdir -p out/logs
+          cp -f /tmp/convert950920.json out/logs/ 2>/dev/null || true
+          cp -f /tmp/convert.stdout out/logs/ 2>/dev/null || true
+          cp -f /tmp/kompas.stdout out/logs/ 2>/dev/null || true
+          cp -f /tmp/kompas.stderr out/logs/ 2>/dev/null || true
+          cp -f /tmp/xvfb.log out/logs/ 2>/dev/null || true
+          cp -f /tmp/xephyr.log out/logs/ 2>/dev/null || true
+          cp -f /tmp/openbox.log out/logs/ 2>/dev/null || true
+          cp -f /tmp/kompas-files.txt out/logs/ 2>/dev/null || true
+          cp -f /tmp/kstudy-ldd.txt out/logs/ 2>/dev/null || true
+
+          if [ -f "/tmp/950920_Схема_исправлено.cdw" ]; then
+            cp "/tmp/950920_Схема_исправлено.cdw" out/
+            file out/*.cdw || true
+            unzip -l out/*.cdw | head -n 60 || true
+          fi
+
+          exit $rc
+
+      - name: Capture diagnostics on failure
+        if: failure()
+        shell: bash
+        run: |
+          mkdir -p out/logs
+          cp -f /tmp/*.log out/logs/ 2>/dev/null || true
+          cp -f /tmp/kompas.* out/logs/ 2>/dev/null || true
+          cp -f /tmp/convert* out/logs/ 2>/dev/null || true
+          DISPLAY=:5 wmctrl -l > out/logs/windows.txt 2>&1 || true
+          DISPLAY=:5 xwd -root -silent -out out/logs/display.xwd 2>/dev/null || true
+
+      - name: Upload native CDW and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-cdw-950920
+          path: out/
+          if-no-files-found: warn
+          retention-days: 1
