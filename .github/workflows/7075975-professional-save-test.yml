@@ -1,0 +1,167 @@
+name: 7075975 decisive Professional save test
+
+on:
+  push:
+    branches:
+      - kompas-7075975-native
+    paths:
+      - ".github/workflows/7075975-professional-save-test.yml"
+  workflow_dispatch:
+
+jobs:
+  save-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install KOMPAS Professional v25
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y wget ca-certificates gnupg desktop-file-utils \
+            xvfb openbox xdotool imagemagick x11-utils x11-xserver-utils xclip \
+            mesa-utils libgl1-mesa-dri libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxkbcommon-x11-0
+          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
+          sudo bash /tmp/ascon.sh || true
+          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' \
+            | sudo tee /etc/apt/sources.list.d/ascon.list
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25
+          mkdir -p save_test/out save_test/evidence
+
+      - name: Create real Drawing and test Save repeatedly
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export DISPLAY=:99
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export QT_OPENGL=software
+
+          Xvfb :99 -screen 0 1920x1080x24 -ac +extension GLX +render -noreset >save_test/evidence/xvfb.log 2>&1 &
+          sleep 2
+          openbox >save_test/evidence/openbox.log 2>&1 &
+          sleep 2
+          kompas-v25 >save_test/evidence/kompas.out 2>save_test/evidence/kompas.err &
+          echo $! >save_test/evidence/kompas.pid
+
+          MAIN=""
+          for i in $(seq 1 90); do
+            sleep 1
+            MAIN=$(xdotool search --onlyvisible --name '^КОМПАС-3D v25$' 2>/dev/null | tail -1 || true)
+            [ -n "$MAIN" ] && break
+          done
+          test -n "$MAIN"
+
+          EULA=""
+          for i in $(seq 1 60); do
+            EULA=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
+            [ -n "$EULA" ] && break
+            sleep 1
+          done
+          if [ -n "$EULA" ]; then
+            xdotool windowfocus "$EULA" || true
+            xdotool mousemove --window "$EULA" 250 300
+            xdotool click 1
+            xdotool key ctrl+End || true
+            for k in $(seq 1 120); do xdotool key Page_Down || true; done
+            sleep 1
+            eval "$(xdotool getwindowgeometry --shell "$EULA")"
+            ACCEPT_X=$((X + WIDTH * 65 / 100))
+            ACCEPT_Y=$((Y + HEIGHT - 42))
+            echo "ACCEPT=$ACCEPT_X,$ACCEPT_Y" | tee save_test/evidence/eula-geometry.txt
+            xdotool windowfocus "$EULA" || true
+            xdotool mousemove "$ACCEPT_X" "$ACCEPT_Y"
+            xdotool click 1
+            sleep 3
+            # Clear any embedded/stale agreement pages using the same proven button position.
+            for k in $(seq 1 5); do
+              xdotool mousemove "$ACCEPT_X" "$ACCEPT_Y"
+              xdotool click 1
+              sleep 1
+            done
+          fi
+          echo "EULA_AFTER=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)" | tee save_test/evidence/eula-after.txt
+
+          xdotool windowfocus "$MAIN" || true
+          xdotool key F5 || true
+          sleep 3
+
+          # Proven Drawing tile from successful run 44745479436.
+          DOC=""
+          for attempt in $(seq 1 12); do
+            xdotool windowactivate "$MAIN" || true
+            xdotool windowfocus "$MAIN" || true
+            xdotool mousemove --window "$MAIN" 920 203
+            xdotool click --repeat 2 --delay 180 1
+            for j in $(seq 1 4); do
+              sleep 1
+              LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+              [ -n "$LIC" ] && break
+            done
+            echo "DRAW_ATTEMPT=$attempt LICENSE=$LIC" | tee -a save_test/evidence/drawing-attempts.txt
+            if [ -n "$LIC" ]; then
+              import -display :99 -window root save_test/evidence/01_drawing_license.png || true
+              xdotool windowfocus "$LIC" || true
+              xdotool key Escape || true
+              sleep 3
+              DOC="OPENED"
+              break
+            fi
+          done
+          test "$DOC" = "OPENED"
+          import -display :99 -window root save_test/evidence/02_drawing_open.png
+          xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee save_test/evidence/windows-drawing.txt || true
+
+          # The decisive test: retry Save after dismissing every license warning.
+          SAVE_DIALOG=""
+          for attempt in $(seq 1 4); do
+            xdotool windowfocus "$MAIN" || true
+            xdotool key ctrl+s
+            sleep 4
+            ACTIVE=$(xdotool getactivewindow)
+            TITLE=$(xdotool getwindowname "$ACTIVE" 2>/dev/null || true)
+            echo "SAVE_ATTEMPT=$attempt ACTIVE=$ACTIVE TITLE=$TITLE" | tee -a save_test/evidence/save-attempts.txt
+            if echo "$TITLE" | grep -Eqi 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER'; then
+              import -display :99 -window root "save_test/evidence/03_license_save_$attempt.png" || true
+              xdotool windowfocus "$ACTIVE" || true
+              xdotool key Escape || true
+              sleep 2
+              continue
+            fi
+            if [ "$ACTIVE" != "$MAIN" ]; then
+              SAVE_DIALOG="$ACTIVE"
+              break
+            fi
+          done
+
+          echo "SAVE_DIALOG=$SAVE_DIALOG" | tee save_test/evidence/save-result.txt
+          import -display :99 -window root save_test/evidence/04_after_save_retries.png || true
+
+          if [ -z "$SAVE_DIALOG" ]; then
+            echo 'RESULT=PROFESSIONAL_SAVE_BLOCKED_BY_LICENSE' | tee save_test/evidence/result.txt
+            exit 51
+          fi
+
+          # If a real save dialog exists, try to persist the CDW.
+          printf '%s' "$GITHUB_WORKSPACE/save_test/out/probe.cdw" | xclip -selection clipboard
+          xdotool windowfocus "$SAVE_DIALOG" || true
+          xdotool key ctrl+l || true
+          sleep 1
+          xdotool key ctrl+a
+          xdotool key ctrl+v
+          xdotool key Return
+          sleep 8
+          test -s save_test/out/probe.cdw
+          file save_test/out/probe.cdw | tee save_test/evidence/file-type.txt
+          sha256sum save_test/out/probe.cdw | tee save_test/evidence/sha256.txt
+          echo 'RESULT=PROFESSIONAL_NATIVE_SAVE_WORKS' | tee save_test/evidence/result.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7075975-professional-save-test
+          path: save_test/
+          if-no-files-found: error

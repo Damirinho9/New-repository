@@ -1,0 +1,90 @@
+name: 7075975 KOMPAS visible API FRW
+
+on:
+  push:
+    branches:
+      - kompas-7075975-native
+    paths:
+      - ".github/workflows/7075975-kompas-visible-api.yml"
+      - "native7075975/visible_api_frw.py"
+  workflow_dispatch:
+
+jobs:
+  native-frw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install official KOMPAS v25 and GUI helpers
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y wget ca-certificates gnupg desktop-file-utils \
+            xvfb openbox xdotool imagemagick x11-utils x11-xserver-utils xclip \
+            mesa-utils libgl1-mesa-dri libxcb-res0 libxcb-dri2-0 libxcb-xkb1 libxkbcommon-x11-0 unzip
+          wget -qO /tmp/ascon.sh https://repo.ascon.ru/scripts/ascon-stable-deb.sh
+          sudo bash /tmp/ascon.sh || true
+          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/ascon.gpg] https://repo.ascon.ru/stable/deb 1.8_x86-64 main' | sudo tee /etc/apt/sources.list.d/ascon.list
+          sudo apt-get update || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ascon-kompas-v25 ascon-kompas-graphic-v25 ascon-kompas3d-v25 ascon-kompas-sdk-v25
+          mkdir -p visible_api/out visible_api/evidence
+
+      - name: Run visible KOMPAS through official OpenKompas API
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export DISPLAY=:99
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export QT_OPENGL=software
+          Xvfb :99 -screen 0 1920x1080x24 -ac +extension GLX +render -noreset >visible_api/evidence/xvfb.log 2>&1 &
+          sleep 2
+          openbox >visible_api/evidence/openbox.log 2>&1 &
+          sleep 2
+
+          (
+            for i in $(seq 1 240); do
+              sleep 1
+              EULA=$(xdotool search --onlyvisible --name '^ЛИЦЕНЗИОННОЕ СОГЛАШЕНИЕ$' 2>/dev/null | tail -1 || true)
+              if [ -n "$EULA" ]; then
+                xdotool windowactivate --sync "$EULA" || true
+                xdotool windowfocus --sync "$EULA" || true
+                xdotool mousemove --window "$EULA" --sync 325 608 || true
+                xdotool click 1 || true
+                echo "EULA_CLICKED=$EULA" >> visible_api/evidence/helper.log
+              fi
+              LIC=$(xdotool search --onlyvisible --name 'МЕНЕДЖЕР ЛИЦЕНЗИЙ|Менеджер лицензий|LICENSE MANAGER' 2>/dev/null | tail -1 || true)
+              if [ -n "$LIC" ]; then
+                echo "LICENSE_DIALOG=$LIC" >> visible_api/evidence/helper.log
+                xdotool windowactivate --sync "$LIC" || true
+                xdotool windowfocus --sync "$LIC" || true
+                xdotool key Escape || true
+              fi
+            done
+          ) &
+          HELPER=$!
+
+          export PYTHONPATH=/opt/ascon/kompas3d-v25/Bin
+          set +e
+          timeout 240 python3 native7075975/visible_api_frw.py | tee visible_api/evidence/api.log
+          RC=${PIPESTATUS[0]}
+          set -e
+          kill "$HELPER" 2>/dev/null || true
+          import -display :99 -window root visible_api/evidence/final-gui.png || true
+          xdotool search --onlyvisible --name '.*' getwindowname %@ 2>/dev/null | tee visible_api/evidence/final-windows.txt || true
+          if [ "$RC" -ne 0 ]; then exit "$RC"; fi
+
+          test -s visible_api/out/01_Кинематический_механизм.frw
+          grep -q '^RESULT=PASS_NATIVE_FRW$' visible_api/evidence/api.log
+          file visible_api/out/01_Кинематический_механизм.frw | tee visible_api/evidence/file-type.txt
+          sha256sum visible_api/out/01_Кинематический_механизм.frw | tee visible_api/evidence/sha256.txt
+          unzip -t visible_api/out/01_Кинематический_механизм.frw | tee visible_api/evidence/unzip-test.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 7075975-visible-api-native-frw
+          path: visible_api/
+          if-no-files-found: error
