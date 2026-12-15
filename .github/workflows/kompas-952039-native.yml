@@ -1,8 +1,8 @@
-name: KOMPAS 952039 final native 2026-12-13
+name: KOMPAS 952039 drawing rebuild v3 2026-12-15
 
 on:
   push:
-    branches: [kompas-952039-final-native-20261213]
+    branches: [kompas-952039-drawings-v3-20261215]
     paths:
       - 'kompas952039/**'
       - '.github/workflows/kompas-952039-native.yml'
@@ -150,10 +150,8 @@ jobs:
           LD_LIBRARY_PATH: /opt/ascon/kompas3d-v25/Bin
         run: |
           set -euxo pipefail
-          python3 -u kompas952039/build_drawings_v2.py | tee logs/native-final-drawings-base.txt
-          grep -q 'RESULT=DRAWINGS_V2_PASS' logs/native-final-drawings-base.txt
-          python3 -u kompas952039/polish_final.py | tee logs/native-final-drawings-polish.txt
-          grep -q 'RESULT=FINAL_DRAWINGS_952039_PASS' logs/native-final-drawings-polish.txt
+          python3 -u kompas952039/build_drawings_v3.py | tee logs/native-final-drawings-v3.txt
+          grep -q 'RESULT=DRAWINGS_V3_PASS' logs/native-final-drawings-v3.txt
           test "$(find final952039 -maxdepth 1 -type f -name '*.cdw' | wc -l)" -eq 6
           test "$(find final952039 -maxdepth 1 -type f -name '*.pdf' | wc -l)" -eq 6
 
@@ -220,7 +218,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: 952039-final-native-kompas
+          name: 952039-drawings-v3-kompas
           path: |
             952039_KOMPAS_NATIVE_FINAL.zip
             logs/
