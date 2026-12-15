@@ -367,18 +367,22 @@ def draw_cover(app):
     for a in range(0,360,60):
         aa=math.radians(a); circle(dc,xc+105*math.cos(aa),yc+105*math.sin(aa),6.5,c.ksCSNormal)
     text(dc,70,282,'Вид спереди',3.2)
-    ddim(sc,xc,yc,122.5,15,245,half=True,text_at=140); ddim(sc,xc,yc,99,55,198,half=True,text_at=118); ddim(sc,xc,yc,47,135,94,half=True,text_at=73); ddim(sc,xc,yc,105,100,210,prefix='Болт. окр. ',half=True,text_at=125)
-    ox,oy=322,155
+    ddim(sc,xc,yc,122.5,15,245,half=True,text_at=140); ddim(sc,xc,yc,99,55,198,half=True,text_at=118); ddim(sc,xc,yc,47,135,94,half=True,text_at=73); ddim(sc,xc,yc,105,70,210,half=True,text_at=112)
+    ox,oy,ks=322,170,0.72
     pts=[(-8,47),(-8,99),(0,99),(0,122.5),(18,122.5),(18,47)]
-    poly(dc,[(ox+x,oy+y) for x,y in pts+[(x,-y) for x,y in reversed(pts)]],c.ksCSNormal,True)
-    seg(dc,ox-20,oy,ox+32,oy,c.ksCSAxial)
-    rect(dc,ox+4,oy-55,ox+12,oy-47,c.ksCSNormal); rect(dc,ox+4,oy+47,ox+12,oy+55,c.ksCSNormal)
-    hatch_rect(dc,ox-8,oy+47,ox,oy+99,4.0,False); hatch_rect(dc,ox-8,oy-99,ox,oy-47,4.0,True)
-    hatch_rect(dc,ox,oy+47,ox+18,oy+122.5,4.0,True); hatch_rect(dc,ox,oy-122.5,ox+18,oy-47,4.0,False)
-    text(dc,288,282,'Разрез А-А',3.2)
-    ldim(sc,ox-8,oy-122.5,ox+18,oy-122.5,ox+5,oy-137,c.ksLinDHorizontal,26)
-    ldim(sc,ox,oy-122.5,ox+18,oy-122.5,ox+9,oy-108,c.ksLinDHorizontal,18)
-    ldim(sc,ox-8,oy-99,ox,oy-99,ox-4,oy-84,c.ksLinDHorizontal,8)
+    sect=pts+[(x,-y) for x,y in reversed(pts)]
+    poly(dc,[(ox+x*ks,oy+y*ks) for x,y in sect],c.ksCSNormal,True)
+    seg(dc,ox-20*ks,oy,ox+32*ks,oy,c.ksCSAxial)
+    rect(dc,ox+4*ks,oy-55*ks,ox+12*ks,oy-47*ks,c.ksCSNormal)
+    rect(dc,ox+4*ks,oy+47*ks,ox+12*ks,oy+55*ks,c.ksCSNormal)
+    hatch_rect(dc,ox-8*ks,oy+47*ks,ox,oy+99*ks,3.4,False)
+    hatch_rect(dc,ox-8*ks,oy-99*ks,ox,oy-47*ks,3.4,True)
+    hatch_rect(dc,ox,oy+47*ks,ox+18*ks,oy+122.5*ks,3.4,True)
+    hatch_rect(dc,ox,oy-122.5*ks,ox+18*ks,oy-47*ks,3.4,False)
+    text(dc,285,282,'Разрез А-А, М 1:2',3.2)
+    ldim(sc,ox-8*ks,oy-122.5*ks,ox+18*ks,oy-122.5*ks,ox+5*ks,oy-105,c.ksLinDHorizontal,26)
+    ldim(sc,ox,oy-122.5*ks,ox+18*ks,oy-122.5*ks,ox+9*ks,oy-92,c.ksLinDHorizontal,18)
+    ldim(sc,ox-8*ks,oy-99*ks,ox,oy-99*ks,ox-4*ks,oy-78,c.ksLinDHorizontal,8)
     section_marker(dc,xc,yc+132,yc-132,'A')
     text(dc,25,27,'6 отверстий Ø13 равнорасположены на Ø210 через 60°.',2.6)
     text(dc,25,21,'Центрирующий поясок Ø198. Центральное отверстие Ø94.',2.6)
