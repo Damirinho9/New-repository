@@ -328,7 +328,9 @@ def draw_pulley(app):
     kw=7*k; ytop=yc+22.5*k
     seg(dc,xc-kw,ytop,xc-kw,ytop+4.5*k,c.ksCSNormal); seg(dc,xc+kw,ytop,xc+kw,ytop+4.5*k,c.ksCSNormal); seg(dc,xc-kw,ytop+4.5*k,xc+kw,ytop+4.5*k,c.ksCSNormal)
     text(dc,55,278,'Вид спереди',3.2)
-    ddim(sc,xc,yc,200*k,20,400,half=True,text_at=225*k); ddim(sc,xc,yc,22.5*k,140,45,half=True,text_at=55*k)
+    ddim(sc,xc,yc,200*k,20,400,half=True,text_at=225*k)
+    ddim(sc,xc,yc,62*k,78,124,half=True,text_at=82*k)
+    ddim(sc,xc,yc,22.5*k,140,45,half=True,text_at=55*k)
     ox,oy,ks=298,182,0.42
     seg(dc,ox-55,oy,ox+55,oy,c.ksCSAxial)
     rect(dc,ox-39*ks,oy-60*ks,ox+39*ks,oy+60*ks,c.ksCSNormal)
@@ -348,12 +350,14 @@ def draw_pulley(app):
     text(dc,263,278,'Осевой разрез',3.2)
     ldim(sc,ox-39*ks,oy-200*ks,ox+39*ks,oy-200*ks,ox,oy-92,c.ksLinDHorizontal,78)
     ldim(sc,ox-24*ks,oy+200*ks,ox,oy+200*ks,ox-12*ks,oy+96,c.ksLinDHorizontal,24)
+    ldim(sc,ox-9*ks,oy+200*ks,ox+9*ks,oy+200*ks,ox,oy+108,c.ksLinDHorizontal,18)
+    ldim(sc,ox,oy+188*ks,ox,oy+200*ks,ox+24,oy+194*ks,c.ksLinDVertical,12)
     x0,y0=232,70
     text(dc,x0,y0+37,'Выносной профиль Б',3.1)
     poly(dc,[(x0,y0+25),(x0+9,y0+25),(x0+18,y0+7),(x0+24,y0+7),(x0+33,y0+25),(x0+42,y0+25)],c.ksCSNormal,False)
     text(dc,x0+48,y0+24,'b=17',2.7); text(dc,x0+48,y0+18,'h=11',2.7); text(dc,x0+48,y0+12,'α=36°',2.7); text(dc,x0+48,y0+6,'t=24',2.7)
     text(dc,25,50,'3 ручья профиля Б. Отверстие Ø45 H7. Паз 14×9×70. Неуказанная шероховатость Ra 6,3.',2.55)
-    return save_drawing(app,doc,d2,OUT/'952039_Шкив_A3.cdw',4)
+    return save_drawing(app,doc,d2,OUT/'952039_Шкив_A3.cdw',6)
 
 def draw_cover(app):
     doc,d2,dc,sc=new_drawing(app,c.ksFormatA3,'Крышка подшипника','КР.ПМ.15.03.02.87.05','1:1','СЧ20')
