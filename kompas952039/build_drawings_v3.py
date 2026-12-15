@@ -307,18 +307,18 @@ def draw_wheel(app):
     ldim(sc,ox-12*ks,oy-220*ks,ox+12*ks,oy-220*ks,ox,oy-76,c.ksLinDHorizontal,24)
     section_marker(dc,xc,yc+82,yc-82,'A')
     rows=[('Параметр','Обозн.','Значение'),('Модуль','m','12,5 мм'),('Число зубьев','z2','45'),('Делительный Ø','d2','562,5 мм'),('Ø вершин','da2','587,5 мм'),('Ø впадин','df2','532,5 мм'),('Ширина венца','b2','110 мм')]
-    table(dc,235,92,[60,32,65],6.0,rows,2.35)
-    text(dc,235,44,'Отверстие Ø100 H7. Паз 28×16. Неуказанные фаски 1×45°.',2.55)
+    table(dc,25,92,[60,32,65],5.5,rows,2.30)
+    text(dc,25,47,'Отверстие Ø100 H7. Паз 28×16. Неуказанные фаски 1×45°.',2.55)
     return save_drawing(app,doc,d2,OUT/'952039_Червячное_колесо_A3.cdw',9)
 
 def draw_pulley(app):
     doc,d2,dc,sc=new_drawing(app,c.ksFormatA3,'Шкив клиноременный трехручьевой','КР.ПМ.15.03.02.87.04','1:2','СЧ20')
     xc,yc,k=105,182,0.42
-    circle(dc,xc,yc,200*k,c.ksCSNormal); circle(dc,xc,yc,62*k,c.ksCSNormal); circle(dc,xc,yc,22.5*k,c.ksCSNormal)
+    circle(dc,xc,yc,200*k,c.ksCSNormal); circle(dc,xc,yc,60*k,c.ksCSNormal); circle(dc,xc,yc,22.5*k,c.ksCSNormal)
     center_cross(dc,xc,yc,92,92)
     for a in range(0,360,60):
         aa=math.radians(a)
-        r0=62*k; r1=172*k; w0=8; w1=4
+        r0=60*k; r1=172*k; w0=8; w1=4
         px=-math.sin(aa); py=math.cos(aa)
         p1=(xc+r0*math.cos(aa)+w0*px,yc+r0*math.sin(aa)+w0*py)
         p2=(xc+r1*math.cos(aa)+w1*px,yc+r1*math.sin(aa)+w1*py)
@@ -329,7 +329,7 @@ def draw_pulley(app):
     seg(dc,xc-kw,ytop,xc-kw,ytop+4.5*k,c.ksCSNormal); seg(dc,xc+kw,ytop,xc+kw,ytop+4.5*k,c.ksCSNormal); seg(dc,xc-kw,ytop+4.5*k,xc+kw,ytop+4.5*k,c.ksCSNormal)
     text(dc,55,278,'Вид спереди',3.2)
     ddim(sc,xc,yc,200*k,20,400,half=True,text_at=225*k)
-    ddim(sc,xc,yc,62*k,78,124,half=True,text_at=82*k)
+    ddim(sc,xc,yc,60*k,78,120,half=True,text_at=80*k)
     ddim(sc,xc,yc,22.5*k,140,45,half=True,text_at=55*k)
     ox,oy,ks=298,182,0.42
     seg(dc,ox-55,oy,ox+55,oy,c.ksCSAxial)
@@ -361,14 +361,14 @@ def draw_pulley(app):
 
 def draw_cover(app):
     doc,d2,dc,sc=new_drawing(app,c.ksFormatA3,'Крышка подшипника','КР.ПМ.15.03.02.87.05','1:1','СЧ20')
-    xc,yc=115,178
+    xc,yc=145,155
     circle(dc,xc,yc,122.5,c.ksCSNormal); circle(dc,xc,yc,105,c.ksCSDashed); circle(dc,xc,yc,99,c.ksCSThin); circle(dc,xc,yc,47,c.ksCSNormal)
     center_cross(dc,xc,yc,135,135)
     for a in range(0,360,60):
         aa=math.radians(a); circle(dc,xc+105*math.cos(aa),yc+105*math.sin(aa),6.5,c.ksCSNormal)
     text(dc,70,282,'Вид спереди',3.2)
     ddim(sc,xc,yc,122.5,15,245,half=True,text_at=140); ddim(sc,xc,yc,99,55,198,half=True,text_at=118); ddim(sc,xc,yc,47,135,94,half=True,text_at=73); ddim(sc,xc,yc,105,100,210,prefix='Болт. окр. ',half=True,text_at=125)
-    ox,oy=322,178
+    ox,oy=322,155
     pts=[(-8,47),(-8,99),(0,99),(0,122.5),(18,122.5),(18,47)]
     poly(dc,[(ox+x,oy+y) for x,y in pts+[(x,-y) for x,y in reversed(pts)]],c.ksCSNormal,True)
     seg(dc,ox-20,oy,ox+32,oy,c.ksCSAxial)
@@ -380,9 +380,9 @@ def draw_cover(app):
     ldim(sc,ox,oy-122.5,ox+18,oy-122.5,ox+9,oy-108,c.ksLinDHorizontal,18)
     ldim(sc,ox-8,oy-99,ox,oy-99,ox-4,oy-84,c.ksLinDHorizontal,8)
     section_marker(dc,xc,yc+132,yc-132,'A')
-    text(dc,230,58,'6 отверстий Ø13 равнорасположены на Ø210 через 60°.',2.7)
-    text(dc,230,52,'Центрирующий поясок Ø198. Центральное отверстие Ø94.',2.7)
-    text(dc,230,46,'Фланец 18 мм; поясок 8 мм. Неуказанные фаски 1×45°.',2.7)
+    text(dc,25,27,'6 отверстий Ø13 равнорасположены на Ø210 через 60°.',2.6)
+    text(dc,25,21,'Центрирующий поясок Ø198. Центральное отверстие Ø94.',2.6)
+    text(dc,25,15,'Фланец 18 мм; поясок 8 мм. Неуказанные фаски 1×45°.',2.6)
     return save_drawing(app,doc,d2,OUT/'952039_Крышка_A3.cdw',7)
 
 def bearing_symbol(dc, xc, yc, bore_r, od_r, width, horizontal=True):
@@ -402,7 +402,7 @@ def bearing_symbol(dc, xc, yc, bore_r, od_r, width, horizontal=True):
 def draw_assembly(app):
     doc,d2,dc,sc=new_drawing(app,c.ksFormatA1,'Редуктор червячный. Сборочный чертеж','КР.ПМ.15.03.02.87.СБ','1:3','')
     text(dc,28,566,'Вид А - продольный разрез',4.0)
-    ox,oy,k=200,300,0.285
+    ox,oy,k=260,300,0.285
     xL=ox-360*k; xR=ox+360*k; yB=oy; yT=oy+820*k
     rect(dc,xL,yB,xR,yT,c.ksCSNormal)
     rect(dc,xL+35*k,yB+30*k,xR-35*k,yT-45*k,c.ksCSThin)
@@ -487,7 +487,7 @@ def draw_assembly(app):
     leader(dc,px+80,py+35,px+25,py+5,'1'); leader(dc,px-120,wpy-45,px-80,wpy-15,'2'); leader(dc,px+45,py+100,px+12,py+65,'3')
     leader(dc,ppx-20,wpy+70,ppx,wpy+35,'4'); leader(dc,px+78,py+77,px+35,py+55,'16')
     text(dc,500,566,'Вид В - торцевой',4.0)
-    ex,ey,ke=610,415,0.26
+    ex,ey,ke=610,335,0.26
     rect(dc,ex-215*ke,ey,ex+215*ke,ey+820*ke,c.ksCSNormal)
     rect(dc,ex-180*ke,ey+30*ke,ex+180*ke,ey+775*ke,c.ksCSThin)
     ecx=ex; ecy=ey+493.75*ke
