@@ -1,0 +1,17 @@
+name: TEMP Yandex OAuth device code 952929
+on:
+  push:
+    paths:
+      - ".github/workflows/yadisk-952929-device.yml"
+permissions:
+  contents: read
+jobs:
+  device:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Request Yandex device code
+        shell: bash
+        run: |
+          set -euo pipefail
+          RESP=$(curl -fsS -X POST https://oauth.yandex.ru/device/code             -d 'client_id=ac39b43b9eba4cae8ffb788c06d816a8'             -d 'device_name=RGR-952929')
+          python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print("YANDEX_VERIFY_URL="+d.get("verification_url","https://oauth.yandex.ru/device")); print("YANDEX_USER_CODE="+d["user_code"]); print("DEVICE_CODE="+d["device_code"]); print("INTERVAL="+str(d.get("interval",5))); print("EXPIRES_IN="+str(d.get("expires_in",600)))' "$RESP"
