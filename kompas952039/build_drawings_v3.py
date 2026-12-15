@@ -268,7 +268,7 @@ def draw_worm(app):
     text(dc,252,219,'Посадки: Ø55 k6 под подшипники; Ø45 h6 под шкив.',2.6)
     text(dc,252,214,'Паз 14×9×70. Галтели R3...5. Фаски 1×45°.',2.6)
     text(dc,252,209,'Неуказанная шероховатость Ra 6,3.',2.6)
-    return save_drawing(app,doc,d2,OUT/'952039_Червяк_A3.cdw',15)
+    return save_drawing(app,doc,d2,OUT/'952039_Червяк_A3.cdw',12)
 
 def draw_wheel(app):
     doc,d2,dc,sc=new_drawing(app,c.ksFormatA3,'Колесо червячное','КР.ПМ.15.03.02.87.01','1:3','Венец БрА9Ж3Л; ступица Сталь 45')
@@ -283,7 +283,11 @@ def draw_wheel(app):
     ddim(sc,xc,yc,293.75*k,20,587.5,half=True,text_at=315*k)
     ddim(sc,xc,yc,281.25*k,55,562.5,half=True,text_at=305*k)
     ddim(sc,xc,yc,266.25*k,95,532.5,half=True,text_at=294*k)
+    ddim(sc,xc,yc,245*k,118,490,half=True,text_at=275*k)
+    ddim(sc,xc,yc,220*k,160,440,half=True,text_at=255*k)
+    ddim(sc,xc,yc,95*k,205,190,half=True,text_at=125*k)
     ddim(sc,xc,yc,50*k,145,100,half=True,text_at=85*k)
+    ldim(sc,xc-kw,ytop+8*k,xc+kw,ytop+8*k,xc,ytop+18*k,c.ksLinDHorizontal,28)
     ox,oy,ks=300,180,0.29
     rect(dc,ox-55*ks,oy-293.75*ks,ox+55*ks,oy+293.75*ks,c.ksCSNormal)
     seg(dc,ox-55*ks,oy-50*ks,ox+55*ks,oy-50*ks,c.ksCSNormal); seg(dc,ox-55*ks,oy+50*ks,ox+55*ks,oy+50*ks,c.ksCSNormal)
@@ -305,7 +309,7 @@ def draw_wheel(app):
     rows=[('Параметр','Обозн.','Значение'),('Модуль','m','12,5 мм'),('Число зубьев','z2','45'),('Делительный Ø','d2','562,5 мм'),('Ø вершин','da2','587,5 мм'),('Ø впадин','df2','532,5 мм'),('Ширина венца','b2','110 мм')]
     table(dc,235,92,[60,32,65],6.0,rows,2.35)
     text(dc,235,44,'Отверстие Ø100 H7. Паз 28×16. Неуказанные фаски 1×45°.',2.55)
-    return save_drawing(app,doc,d2,OUT/'952039_Червячное_колесо_A3.cdw',10)
+    return save_drawing(app,doc,d2,OUT/'952039_Червячное_колесо_A3.cdw',9)
 
 def draw_pulley(app):
     doc,d2,dc,sc=new_drawing(app,c.ksFormatA3,'Шкив клиноременный трехручьевой','КР.ПМ.15.03.02.87.04','1:2','СЧ20')
@@ -349,7 +353,7 @@ def draw_pulley(app):
     poly(dc,[(x0,y0+25),(x0+9,y0+25),(x0+18,y0+7),(x0+24,y0+7),(x0+33,y0+25),(x0+42,y0+25)],c.ksCSNormal,False)
     text(dc,x0+48,y0+24,'b=17',2.7); text(dc,x0+48,y0+18,'h=11',2.7); text(dc,x0+48,y0+12,'α=36°',2.7); text(dc,x0+48,y0+6,'t=24',2.7)
     text(dc,25,50,'3 ручья профиля Б. Отверстие Ø45 H7. Паз 14×9×70. Неуказанная шероховатость Ra 6,3.',2.55)
-    return save_drawing(app,doc,d2,OUT/'952039_Шкив_A3.cdw',10)
+    return save_drawing(app,doc,d2,OUT/'952039_Шкив_A3.cdw',4)
 
 def draw_cover(app):
     doc,d2,dc,sc=new_drawing(app,c.ksFormatA3,'Крышка подшипника','КР.ПМ.15.03.02.87.05','1:1','СЧ20')
@@ -375,7 +379,7 @@ def draw_cover(app):
     text(dc,230,58,'6 отверстий Ø13 равнорасположены на Ø210 через 60°.',2.7)
     text(dc,230,52,'Центрирующий поясок Ø198. Центральное отверстие Ø94.',2.7)
     text(dc,230,46,'Фланец 18 мм; поясок 8 мм. Неуказанные фаски 1×45°.',2.7)
-    return save_drawing(app,doc,d2,OUT/'952039_Крышка_A3.cdw',10)
+    return save_drawing(app,doc,d2,OUT/'952039_Крышка_A3.cdw',7)
 
 def bearing_symbol(dc, xc, yc, bore_r, od_r, width, horizontal=True):
     if horizontal:
