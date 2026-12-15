@@ -433,6 +433,12 @@ def draw_assembly(app):
     ldim(sc,xR,yB,xR,yT,xR+42,(yB+yT)/2,c.ksLinDVertical,820)
     ldim(sc,wcx,wy,wcx,wcy,wcx+125,(wy+wcy)/2,c.ksLinDVertical,343.75)
     text(dc,wcx+127,(wy+wcy)/2+4,'a_w',2.7)
+    # Connection/control diameters on the assembly sheet.
+    ddim(sc,pcx,wy,pr,18,400,half=True,text_at=pr+18)
+    ddim(sc,wcx,wcy,50*k,130,100,half=False)
+    ddim(sc,wcx,wcy,122.5*k,65,245,half=True,text_at=45)
+    ddim(sc,ox-95*k,wy,60*k/2,25,120,half=True,text_at=34)
+    ddim(sc,ox+185*k,wy,60*k/2,155,120,half=True,text_at=34)
     for args in [
         (wcx+62,wcy+76,wcx+40,wcy+40,'1'),(ox+80,wy+38,ox+55,wy+18,'2'),
         (wcx+36,wcy-14,wcx+18,wcy,'3'),(pcx-18,wy+pr+20,pcx,wy+pr-2,'4'),
@@ -481,6 +487,8 @@ def draw_assembly(app):
     iwcy=ey+150*ke; circle(dc,ex,iwcy,60*ke,c.ksCSNormal); circle(dc,ex,iwcy,27.5*ke,c.ksCSNormal); center_cross(dc,ex,iwcy,28,28)
     rect(dc,ex-235*ke,ey-12,ex-120*ke,ey,c.ksCSNormal); rect(dc,ex+120*ke,ey-12,ex+235*ke,ey,c.ksCSNormal)
     ldim(sc,ex-215*ke,ey,ex+215*ke,ey,ex,ey-28,c.ksLinDHorizontal,430)
+    ddim(sc,ecx,ecy,122.5*ke,25,245,half=True,text_at=42)
+    ddim(sc,ex,iwcy,60*ke,155,120,half=True,text_at=30)
     text(dc,520,335,'Вид В показывает взаимное положение осей и крышек опор.',2.6)
     text(dc,505,282,'Узел Г - выходная опора',4.0)
     dx,dy=620,205
